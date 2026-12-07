@@ -12,17 +12,68 @@
     </option>
     {% endfor %}
 {% endmacro %}
-{% macro related_courses(items, empty_message, label) %}
+{% macro courses_by_depth(section, title, groups, empty_message) %}
+<section id="{{ section }}" class="panel panel-pad" aria-labelledby="{{ section }}-title">
+    <h2 class="panel-title" id="{{ section }}-title">{{ title }}</h2>
+    {% if groups %}
+    <div class="depth-groups list-scroll" tabindex="0" role="region" aria-label="{{ title }}">
+        {% for depth, items in groups %}
+        <div class="depth-group">
+            <h3 class="depth-heading panel-count">Глубина {{ depth }} <span aria-label="Количество курсов: {{ items | length }}">{{ items | length }}</span></h3>
+            <ul class="related-list">
+                {% for item in items %}
+                <li>{{ course_link(item) }}<span class="related-category">{{ item.category }}</span></li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="empty-note">{{ empty_message }}</p>
+    {% endif %}
+</section>
+{% endmacro %}
+{% macro direct_courses(section, title, label, field, items, empty_message) %}
+<section id="{{ section }}" class="panel panel-pad" aria-labelledby="{{ section }}-title">
+    <h2 class="panel-title" id="{{ section }}-title">{{ title }}</h2>
+    {% for message in get_flashed_messages(category_filter=[section]) %}
+    <p class="feedback feedback-success" role="status">{{ message }}</p>
+    {% endfor %}
+    {% if relation_section == section and requirement_error %}
+    <p class="feedback feedback-error" role="alert">{{ requirement_error }}</p>
+    {% endif %}
+    {% if choices %}
+    <form class="graph-form" method="post"
+          action="{{ catalog_url('pages.requirement_add', course_id=course.id, section=section) }}">
+        <div>
+            <label class="form-label" for="{{ field }}">{{ label }}</label>
+            <select class="form-select" id="{{ field }}" name="{{ field }}" required>
+                {{ course_options(selected_relation if relation_section == section else '') }}
+            </select>
+        </div>
+        <button class="btn btn-primary" type="submit">Добавить {{ label | lower }}</button>
+    </form>
+    {% else %}
+    <p class="empty-note">В каталоге пока нет других курсов для добавления зависимости.</p>
+    {% endif %}
     {% if items %}
-    <ul class="related-list{% if items | length > 8 %} list-scroll{% endif %}"
-        {% if items | length > 8 %}tabindex="0" aria-label="{{ label }}"{% endif %}>
+    <ul class="related-list direct-list{% if items | length > 8 %} list-scroll{% endif %}"
+        {% if items | length > 8 %}tabindex="0" aria-label="{{ title }}"{% endif %}>
         {% for item in items %}
-        <li>{{ course_link(item) }}<span class="related-category">{{ item.category }}</span></li>
+        <li>
+            <div>{{ course_link(item) }}<span class="related-category">{{ item.category }}</span></div>
+            <form method="post"
+                  action="{{ catalog_url('pages.requirement_delete', course_id=course.id, section=section, related_id=item.id) }}">
+                <button class="btn btn-sm btn-outline-danger" type="submit"
+                        aria-label="Удалить связь с курсом {{ item.title }}, {{ item.category }}">Удалить связь</button>
+            </form>
+        </li>
         {% endfor %}
     </ul>
     {% else %}
     <p class="empty-note">{{ empty_message }}</p>
     {% endif %}
+</section>
 {% endmacro %}
 {% block content %}
 <a class="back-link" href="{{ catalog_url() }}"><span aria-hidden="true">←</span> В каталог</a>
@@ -62,67 +113,27 @@
     </dl>
 </section>
 <nav class="section-nav" aria-label="Зависимости курса">
-    <a href="#requirements">Прямые</a>
+    <a href="#requirements">Прямые предварительные</a>
     <a href="#prerequisites">Все предварительные</a>
-    <a href="#dependents">Зависимые</a>
+    <a href="#successors">Прямые последующие</a>
+    <a href="#all-successors">Все последующие</a>
     <a href="#paths">Цепочки</a>
 </nav>
+<p class="graph-direction">Глубина – минимальное количество переходов по графу. Порядок прохождения курсов по глубине не определяется.</p>
 
 <div class="graph-layout">
-    <section id="requirements" class="panel panel-pad" aria-labelledby="requirements-title">
-        <h2 class="panel-title" id="requirements-title">Прямые предварительные курсы</h2>
-        {% for message in get_flashed_messages(category_filter=['graph']) %}
-        <p class="feedback feedback-success" role="status">{{ message }}</p>
-        {% endfor %}
-        {% if requirement_error %}
-        <p class="feedback feedback-error" role="alert">{{ requirement_error }}</p>
-        {% endif %}
-        {% if choices %}
-        <form class="graph-form" method="post"
-              action="{{ catalog_url('pages.requirement_add', course_id=course.id) }}">
-            <div>
-                <label class="form-label" for="prerequisite-id">Предварительный курс</label>
-                <select class="form-select" id="prerequisite-id" name="prerequisite_id" required>
-                    {{ course_options(selected_prerequisite) }}
-                </select>
-            </div>
-            <button class="btn btn-primary" type="submit">Добавить зависимость</button>
-        </form>
-        {% else %}
-        <p class="empty-note">В каталоге пока нет других курсов для добавления зависимости.</p>
-        {% endif %}
-        {% if direct %}
-        <ul class="related-list direct-list{% if direct | length > 8 %} list-scroll{% endif %}"
-            {% if direct | length > 8 %}tabindex="0" aria-label="Прямые предварительные курсы"{% endif %}>
-            {% for item in direct %}
-            <li>
-                <div>{{ course_link(item) }}<span class="related-category">{{ item.category }}</span></div>
-                <form method="post"
-                      action="{{ catalog_url('pages.requirement_delete', course_id=course.id, prerequisite_id=item.id) }}">
-                    <button class="btn btn-sm btn-outline-danger" type="submit"
-                            aria-label="Удалить зависимость от курса {{ item.title }}, {{ item.category }}">Удалить связь</button>
-                </form>
-            </li>
-            {% endfor %}
-        </ul>
-        {% else %}
-        <p class="empty-note">Прямых предварительных курсов нет.</p>
-        {% endif %}
-    </section>
-
-    <section id="prerequisites" class="panel panel-pad" aria-labelledby="prerequisites-title">
-        <h2 class="panel-title panel-count" id="prerequisites-title">Все предварительные курсы <span>{{ prerequisites | length }}</span></h2>
-        {{ related_courses(prerequisites, 'У курса нет предварительных курсов.', 'Все предварительные курсы') }}
-    </section>
-
-    <section id="dependents" class="panel panel-pad" aria-labelledby="dependents-title">
-        <h2 class="panel-title panel-count" id="dependents-title">Курсы, зависящие от этого курса <span>{{ dependents | length }}</span></h2>
-        {{ related_courses(dependents, 'Другие курсы не зависят от этого курса.', 'Зависимые курсы') }}
-    </section>
+    {{ direct_courses('requirements', 'Прямые предварительные курсы', 'Предварительный курс',
+                      'prerequisite_id', direct, 'Прямых предварительных курсов нет.') }}
+    {{ courses_by_depth('prerequisites', 'Все предварительные курсы',
+                        prerequisites, 'У курса нет предварительных курсов.') }}
+    {{ direct_courses('successors', 'Прямые последующие курсы', 'Последующий курс',
+                      'successor_id', direct_successors, 'Прямых последующих курсов нет.') }}
+    {{ courses_by_depth('all-successors', 'Все последующие курсы',
+                        successors, 'У курса нет последующих курсов.') }}
 
     <section id="paths" class="panel panel-pad" aria-labelledby="paths-title">
         <h2 class="panel-title" id="paths-title">Цепочки зависимостей</h2>
-        <p class="graph-direction"><code>REQUIRES</code> Курс <span aria-label="требует">→</span> предварительный курс</p>
+        <p class="graph-direction">Порядок изучения: предварительный курс → последующий курс</p>
         {% if choices %}
         <form method="get" class="graph-form"
               action="{{ url_for('pages.course_detail', course_id=course.id, _anchor='paths') }}">
@@ -137,7 +148,7 @@
                 {% endif %}
             {% endfor %}
             <div>
-                <label class="form-label" for="target-id">Целевой курс</label>
+                <label class="form-label" for="target-id">Выбранный курс</label>
                 <select class="form-select" id="target-id" name="target_id" required>
                     {{ course_options(selected_target) }}
                 </select>
@@ -159,14 +170,20 @@
             <li>
                 <div class="chain">
                     {% for item in path.courses %}
-                    <span class="chain-step">{% if not loop.first %}<span class="chain-arrow" aria-label="требует"> → </span>{% endif %}{{ course_link(item) }}</span>
+                    <span class="chain-step">
+                        {% if not loop.first %}<span class="chain-arrow" aria-hidden="true"> → </span>{% endif %}
+                        <span class="chain-course{% if item.id == course.id %} chain-current{% endif %}">
+                            {{ course_link(item) }}
+                            {% if item.id == selected_target %}<span class="chain-caption">Выбранный курс</span>{% endif %}
+                        </span>
+                    </span>
                     {% endfor %}
                 </div>
             </li>
             {% endfor %}
         </ol>
         {% elif selected_target %}
-        <p class="empty-note">Направленных цепочек до выбранного курса нет.</p>
+        <p class="empty-note">Цепочки зависимостей между курсами отсутствуют</p>
         {% endif %}
     </section>
 </div>

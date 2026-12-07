@@ -217,7 +217,7 @@ def test_catalog_state_in_links_and_selected_values(client):
         assert 'value="000"' in html(response)
         assert re.findall(r'<option value="([^"]+)" selected>', html(response)) == expected["sort"]
 
-    assert "/courses" in urls(response)
+    assert any(query_values(url) == {"sort": expected["sort"]} for url in urls(response))
     course_id = row_ids(response)[0]
     for path in ("/courses/new", f"/courses/{course_id}", f"/courses/{course_id}/edit",
                  f"/courses/{course_id}/delete"):
@@ -247,6 +247,55 @@ def test_status_navigation_keeps_catalog_state(client):
         if urlsplit(url).path == "/courses":
             assert query_values(url) == expected
     assert any(urlsplit(url).path == "/courses" for url in urls(status))
+
+
+def reset_link(response, label):
+    match = re.search(rf'href="([^"]+)">{label}</a>', html(response))
+    return unescape(match[1])
+
+
+def test_reset_filters_and_sorting_independently(client):
+    filters = {
+        "title": "[ввод].", "description": "задачи", "category": "данные",
+        "duration_min": "10", "duration_max": "10",
+        "difficulty_min": "1", "difficulty_max": "1",
+        "price_min": "0", "price_max": "90",
+    }
+    criteria = ["price:desc", "title:asc", "duration:desc"]
+    response = client.get("/courses", query_string={**filters, "sort": criteria})
+    filters_reset = reset_link(response, "Сбросить фильтры")
+    sorting_reset = reset_link(response, "Сбросить сортировку")
+
+    assert query_values(filters_reset) == {"sort": criteria}
+    assert query_values(sorting_reset) == {key: [value] for key, value in filters.items()}
+    unfiltered = client.get(filters_reset)
+    assert len(row_ids(unfiltered)) == len(COURSES)
+    assert re.findall(r'<option value="([^"]+)" selected>', html(unfiltered)) == criteria
+    default_order = client.get(sorting_reset)
+    assert row_ids(default_order) == [course["id"] for course in COURSES[:3]]
+    assert 'value="title:asc" selected' in html(default_order)
+
+    course_link = next(
+        url for url in urls(default_order) if urlsplit(url).path == f"/courses/{COURSES[0]['id']}"
+    )
+    back = next(
+        url for url in urls(client.get(course_link)) if urlsplit(url).path == "/courses"
+    )
+    assert query_values(back) == query_values(sorting_reset)
+
+
+@pytest.mark.parametrize(("query", "label", "remaining"), [
+    ({"price_min": "invalid", "sort": ["duration:desc", "title:asc"]},
+     "Сбросить фильтры", {"sort": ["duration:desc", "title:asc"]}),
+    ({"price_max": "0", "sort": "invalid:asc"},
+     "Сбросить сортировку", {"price_max": ["0"]}),
+])
+def test_independent_reset_recovers_from_validation_error(client, query, label, remaining):
+    response = client.get("/courses", query_string=query)
+    assert response.status_code == 400
+    url = reset_link(response, label)
+    assert query_values(url) == remaining
+    assert client.get(url).status_code == 200
 
 
 def test_crud_preserves_uuid_and_keeps_unrelated_courses_and_relationships(client, driver):

@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from itertools import groupby
 from uuid import UUID
 
 from flask import (
@@ -40,7 +41,6 @@ REQUIREMENT_ERRORS = {
     "self": ("Курс не может требовать самого себя.", 400),
     "duplicate": ("Такая прямая зависимость уже существует.", 409),
     "cycle": ("Добавление этой зависимости создаст цикл.", 409),
-    "missing": ("Предварительный курс не найден.", 404),
 }
 
 
@@ -58,6 +58,10 @@ def prepare_catalog_state():
 
     filters, errors = validate_filters(request.args)
     sort_values = [value for value in request.args.getlist("sort") if value]
+    g.catalog_filter_query = {
+        key: request.args[key] for key in dict.fromkeys((*filters, *errors))
+    }
+    g.catalog_sort_query = {"sort": sort_values} if sort_values else {}
     sorting = []
     try:
         sorting = validate_sort(sort_values)
@@ -70,9 +74,7 @@ def prepare_catalog_state():
     g.sort_values = sort_values or ["title:asc"]
 
     if not errors:
-        g.catalog_query = {key: request.args[key] for key in filters}
-        if sorting:
-            g.catalog_query["sort"] = sort_values
+        g.catalog_query = {**g.catalog_filter_query, **g.catalog_sort_query}
     elif request.endpoint not in ("pages.catalog", "pages.home"):
         return render_template(
             "error.html", message="Исправьте параметры фильтрации и сортировки."
@@ -139,11 +141,20 @@ def selected_course_id(value):
         return None
 
 
+def group_by_depth(courses):
+    # Neo4j уже вернула каждый курс один раз и в нужном порядке.
+    return [
+        (depth, list(items))
+        for depth, items in groupby(courses, key=lambda course: course["depth"])
+    ]
+
+
 def render_course_detail(
     course_id,
     *,
     target_value=None,
-    prerequisite_id=None,
+    relation_section=None,
+    related_id=None,
     requirement_error=None,
     status=200,
 ):
@@ -156,16 +167,17 @@ def render_course_detail(
             abort(404)
         direct = graph.direct_requirements(session, course_id)
         prerequisites = graph.all_requirements(session, course_id)
-        dependents = graph.dependent_courses(session, course_id)
+        direct_successors = graph.direct_successors(session, course_id)
+        successors = graph.all_successors(session, course_id)
         choices = graph.other_courses(session, course_id)
         if target_value is not None:
             target_id = selected_course_id(target_value)
             if target_id is None:
-                path_error, status = "Выберите целевой курс из списка.", 400
+                path_error, status = "Выберите курс из списка.", 400
             elif target_id == course_id:
                 path_error, status = "Выберите курс, отличный от исходного.", 400
             elif repository.get_course(session, target_id) is None:
-                path_error, status = "Целевой курс не найден.", 404
+                path_error, status = "Выбранный курс не найден.", 404
             else:
                 paths = graph.dependency_paths(session, course_id, target_id)
 
@@ -173,10 +185,12 @@ def render_course_detail(
         "course_detail.html",
         course=course,
         direct=direct,
-        prerequisites=prerequisites,
-        dependents=dependents,
+        prerequisites=group_by_depth(prerequisites),
+        direct_successors=direct_successors,
+        successors=group_by_depth(successors),
         choices=choices,
-        selected_prerequisite=str(prerequisite_id) if prerequisite_id else "",
+        relation_section=relation_section,
+        selected_relation=str(related_id) if related_id else "",
         selected_target=str(target_id) if target_id else "",
         requirement_error=requirement_error,
         path_error=path_error,
@@ -186,48 +200,69 @@ def render_course_detail(
     ), status
 
 
-@pages.post("/courses/<uuid:course_id>/requirements")
-def requirement_add(course_id):
-    prerequisite_id = selected_course_id(request.form.get("prerequisite_id", ""))
-    if prerequisite_id is None:
+def requirement_endpoints(section, course_id, related_id):
+    if section == "successors":
+        return related_id, course_id
+    return course_id, related_id
+
+
+@pages.post("/courses/<uuid:course_id>/<any(requirements,successors):section>")
+def requirement_add(course_id, section):
+    incoming = section == "successors"
+    field = "successor_id" if incoming else "prerequisite_id"
+    label = "последующий курс" if incoming else "предварительный курс"
+    related_id = selected_course_id(request.form.get(field, ""))
+    if related_id is None:
         return render_course_detail(
             course_id,
-            requirement_error="Выберите предварительный курс из списка.",
+            relation_section=section,
+            requirement_error=f"Выберите {label} из списка.",
             status=400,
         )
 
     with course_session(WRITE_ACCESS) as session:
         result = session.execute_write(
-            graph.add_requirement, course_id, prerequisite_id
+            graph.add_requirement,
+            *requirement_endpoints(section, course_id, related_id),
         )
     if result == "added":
-        flash("Зависимость добавлена.", "graph")
+        flash("Зависимость добавлена.", section)
         return redirect(catalog_url(
-            "pages.course_detail", course_id=course_id, _anchor="requirements"
+            "pages.course_detail", course_id=course_id, _anchor=section
         ), code=303)
 
-    message, status = REQUIREMENT_ERRORS[result]
+    if result == "missing":
+        message, status = f"{label.capitalize()} не найден.", 404
+    else:
+        message, status = REQUIREMENT_ERRORS[result]
     return render_course_detail(
         course_id,
-        prerequisite_id=prerequisite_id,
+        relation_section=section,
+        related_id=related_id,
         requirement_error=message,
         status=status,
     )
 
 
 @pages.post(
-    "/courses/<uuid:course_id>/requirements/<uuid:prerequisite_id>/delete"
+    "/courses/<uuid:course_id>/<any(requirements,successors):section>"
+    "/<uuid:related_id>/delete"
 )
-def requirement_delete(course_id, prerequisite_id):
+def requirement_delete(course_id, section, related_id):
     with course_session(WRITE_ACCESS) as session:
-        deleted = graph.delete_requirement(session, course_id, prerequisite_id)
+        deleted = graph.delete_requirement(
+            session, *requirement_endpoints(section, course_id, related_id)
+        )
     if deleted:
-        flash("Зависимость удалена.", "graph")
+        flash("Зависимость удалена.", section)
         return redirect(catalog_url(
-            "pages.course_detail", course_id=course_id, _anchor="requirements"
+            "pages.course_detail", course_id=course_id, _anchor=section
         ), code=303)
     return render_course_detail(
-        course_id, requirement_error="Прямая зависимость не найдена.", status=404
+        course_id,
+        relation_section=section,
+        requirement_error="Прямая зависимость не найдена.",
+        status=404,
     )
 
 

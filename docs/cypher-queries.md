@@ -70,7 +70,7 @@ MATCH (c:Course {id: $id}) DETACH DELETE c
 
 ## Графовые запросы
 
-[app/graph.py](../app/graph.py), `direct_requirements`, `all_requirements` и `dependent_courses`. `$id` задаёт открытый курс. Первая форма использует один исходящий переход, вторая обходит граф вперёд, третья обходит входящие связи. `*1..` означает один и более переходов без верхней границы глубины. `DISTINCT` оставляет каждый найденный курс один раз.
+[app/graph.py](../app/graph.py), `direct_requirements` и `direct_successors`. `$id` задаёт открытый курс. Прямые предварительные курсы находятся по исходящей связи, прямые последующие – по входящей.
 
 ```cypher
 MATCH (:Course {id: $id})-[:REQUIRES]->(course:Course)
@@ -79,18 +79,28 @@ ORDER BY toLower(course.title), course.id
 ```
 
 ```cypher
-MATCH (:Course {id: $id})-[:REQUIRES*1..]->(course:Course)
+MATCH (:Course {id: $id})<-[:REQUIRES]-(course:Course)
 RETURN DISTINCT course
 ORDER BY toLower(course.title), course.id
+```
+
+`all_requirements` и `all_successors` используют пути произвольной длины. `WITH course, min(length(path))` оставляет одну строку для каждого курса и вычисляет длину его кратчайшего пути. Neo4j сортирует по глубине, названию без учёта регистра и UUID. Flask объединяет соседние строки одинаковой глубины для отображения.
+
+```cypher
+MATCH path = (:Course {id: $id})-[:REQUIRES*1..]->(course:Course)
+WITH course, min(length(path)) AS depth
+RETURN course {.id, .title, .category, depth: depth} AS course
+ORDER BY course.depth, toLower(course.title), course.id
 ```
 
 ```cypher
-MATCH (:Course {id: $id})<-[:REQUIRES*1..]-(course:Course)
-RETURN DISTINCT course
-ORDER BY toLower(course.title), course.id
+MATCH path = (:Course {id: $id})<-[:REQUIRES*1..]-(course:Course)
+WITH course, min(length(path)) AS depth
+RETURN course {.id, .title, .category, depth: depth} AS course
+ORDER BY course.depth, toLower(course.title), course.id
 ```
 
-`other_courses` формирует поля выбора цели и предварительного курса. Возвращаются только UUID, название и категория других курсов:
+`other_courses` формирует поля выбора предварительного, последующего и выбранного для поиска курса. Возвращаются UUID, название и категория других курсов:
 
 ```cypher
 MATCH (course:Course)
@@ -99,13 +109,20 @@ RETURN course {.id, .title, .category} AS course
 ORDER BY toLower(course.title), course.id
 ```
 
-`dependency_paths` ищет направленные пути от `$source_id` к `$target_id`. `nodes(path)` сохраняет порядок узлов, а `length(path)` возвращает число переходов. `$limit` равен 51. Интерфейс выводит 50 цепочек, а дополнительная строка служит признаком продолжения.
+`dependency_paths` ищет направленные пути между открытым курсом `$course_id` и выбранным `$selected_id`. Каждый из запросов в `UNION ALL` идёт только по стрелкам `REQUIRES`. `reverse(nodes(path))` разворачивает найденный путь в порядок изучения. `length(path)` задаёт первичный критерий сортировки. `$limit` равен 51, а дополнительная строка сообщает интерфейсу о продолжении после 50-й цепочки.
 
 ```cypher
-MATCH path = (a:Course {id: $source_id})-[:REQUIRES*1..]->
-             (b:Course {id: $target_id})
-WHERE a <> b
-RETURN [n IN nodes(path) | n {.id, .title, .category}] AS courses,
+MATCH (current:Course {id: $course_id}),
+      (selected:Course {id: $selected_id})
+WHERE current <> selected
+CALL (current, selected) {
+    MATCH path = (current)-[:REQUIRES*1..]->(selected)
+    RETURN path
+    UNION ALL
+    MATCH path = (selected)-[:REQUIRES*1..]->(current)
+    RETURN path
+}
+RETURN [n IN reverse(nodes(path)) | n {.id, .title, .category}] AS courses,
        length(path) AS hops
 ORDER BY hops, [n IN courses | n.title], [n IN courses | n.id]
 LIMIT $limit
@@ -113,7 +130,7 @@ LIMIT $limit
 
 ## Изменение связей
 
-`add_requirement` получает UUID исходного курса `$source_id` и предполагаемого предварительного курса `$prerequisite_id`. Если одного из узлов нет, `MATCH` возвращает пустой результат. Если путь от `b` к `a` существует, новая связь `a → b` замкнула бы цикл.
+`add_requirement` получает UUID последующего курса `$source_id` и предварительного курса `$prerequisite_id`. Порядок пары задаёт `routes.requirement_endpoints` для добавления и удаления. Для входящих связей открытый курс становится `$prerequisite_id`. Если одного из узлов нет, `MATCH` возвращает пустой результат. Если путь от `b` к `a` существует, новая связь `a → b` замкнула бы цикл.
 
 ```cypher
 MATCH (a:Course {id: $source_id}), (b:Course {id: $prerequisite_id})

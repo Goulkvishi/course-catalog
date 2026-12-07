@@ -108,6 +108,10 @@ def requirements(name):
     return f"{detail(name)}/requirements"
 
 
+def successors(name):
+    return f"{detail(name)}/successors"
+
+
 def html(response):
     return response.get_data(as_text=True)
 
@@ -150,58 +154,102 @@ def test_direct_transitive_and_reverse_lists(client):
     assert start.status_code == 200
     assert links(section(start, "requirements")) == [detail("left"), detail("right")]
     assert links(section(start, "prerequisites")) == [
-        detail(name) for name in ("left", "right", "merge", "foundation", "middle")
+        detail(name) for name in ("left", "right", "merge", "middle", "foundation")
     ]
-    assert "Другие курсы не зависят" in section(start, "dependents")
+    assert "Прямых последующих курсов нет" in section(start, "successors")
+    assert "У курса нет последующих курсов" in section(start, "all-successors")
 
     foundation = client.get(detail("foundation"))
-    assert links(section(foundation, "dependents")) == [
-        detail(name) for name in ("left", "right", "merge", "start", "middle")
+    assert links(section(foundation, "successors")) == [detail("middle")]
+    assert links(section(foundation, "all-successors")) == [
+        detail(name) for name in ("middle", "left", "merge", "right", "start")
     ]
     assert "Прямых предварительных курсов нет" in section(foundation, "requirements")
     assert "У курса нет предварительных курсов" in section(foundation, "prerequisites")
 
     isolated = client.get(detail("isolated"))
-    for name in ("requirements", "prerequisites", "dependents"):
+    for name in ("requirements", "prerequisites", "successors", "all-successors"):
         assert not links(section(isolated, name))
-    for name in ("requirements", "paths"):
+    for name in ("requirements", "successors", "paths"):
         markup = section(start, name)
         assert f'<option value="{IDS["start"]}"' not in markup
         assert f"Алгоритмы – Программирование ({IDS['left']})" in markup
         assert f"алгоритмы – Анализ данных ({IDS['right']})" in markup
 
 
-@pytest.mark.parametrize(("source", "target", "expected"), [
-    ("start", "left", [["start", "left"]]),
-    ("start", "foundation", [
-        ["start", "left", "middle", "foundation"],
-        ["start", "left", "merge", "middle", "foundation"],
-        ["start", "right", "merge", "middle", "foundation"],
+@pytest.mark.parametrize(("opened", "section_id", "expected"), [
+    ("start", "prerequisites", [
+        (1, ["left", "right"]), (2, ["merge", "middle"]), (3, ["foundation"]),
     ]),
-    ("foundation", "start", []),
+    ("foundation", "all-successors", [
+        (1, ["middle"]), (2, ["left", "merge"]), (3, ["right", "start"]),
+    ]),
+])
+def test_full_lists_group_by_minimum_depth(client, opened, section_id, expected):
+    markup = section(client.get(detail(opened)), section_id)
+    groups = re.findall(
+        r'Глубина (\d+) <span aria-label="Количество курсов: (\d+)">\d+</span>'
+        r'</h3>\s*<ul[^>]*>(.*?)</ul>',
+        markup,
+        re.DOTALL,
+    )
+    assert [
+        (int(depth), int(count), links(items)) for depth, count, items in groups
+    ] == [
+        (depth, len(names), [detail(name) for name in names])
+        for depth, names in expected
+    ]
+    assert "<form" not in markup
+
+
+FOUNDATION_PATHS = [
+    ["foundation", "middle", "left", "start"],
+    ["foundation", "middle", "merge", "left", "start"],
+    ["foundation", "middle", "merge", "right", "start"],
+]
+
+
+@pytest.mark.parametrize(("source", "target", "expected"), [
+    ("start", "left", [["left", "start"]]),
+    ("left", "start", [["left", "start"]]),
+    ("start", "foundation", FOUNDATION_PATHS),
+    ("foundation", "start", FOUNDATION_PATHS),
     ("start", "isolated", []),
+    ("left", "right", []),
+    ("right", "left", []),
 ])
 def test_path_sequences_and_direction(client, source, target, expected):
     response = client.get(detail(source), query_string={"target_id": IDS[target]})
     assert response.status_code == 200
     assert path_sequences(response) == [[detail(name) for name in path] for path in expected]
+    markup = section(response, "paths")
+    assert "Порядок изучения: предварительный курс → последующий курс" in markup
+    assert "REQUIRES" not in markup
     if expected:
-        assert " → " in section(response, "paths")
-        assert "Есть дополнительные результаты" not in section(response, "paths")
+        assert " → " in markup
+        assert "Есть дополнительные результаты" not in markup
+        assert links("".join(re.findall(
+            r'<span class="chain-course chain-current">(.*?)</span>',
+            markup, re.DOTALL,
+        ))) == [detail(source)] * len(expected)
+        assert markup.count('class="chain-caption">Выбранный курс') == len(expected)
     else:
-        assert "Направленных цепочек до выбранного курса нет" in section(response, "paths")
+        assert "Цепочки зависимостей между курсами отсутствуют" in markup
 
 
-def test_path_limit_and_unbounded_depth(client):
+@pytest.mark.parametrize(("opened", "selected"), [
+    ("fan_start", "fan_end"), ("fan_end", "fan_start"),
+])
+def test_path_limit_and_unbounded_depth(client, opened, selected):
     response = client.get(
-        detail("fan_start"), query_string={"target_id": IDS["fan_end"]}
+        detail(opened), query_string={"target_id": IDS[selected]}
     )
     paths = path_sequences(response)
     assert response.status_code == 200
     assert len({tuple(path) for path in paths}) == 50
     assert len(paths) == 50
     assert all(
-        len(path) == 8 and path[0] == detail("fan_start") and path[-1] == detail("fan_end")
+        len(path) == 8 and path[0] == detail("fan_end") and path[-1] == detail("fan_start")
         for path in paths
     )
     assert "Показаны первые 50 цепочек. Есть дополнительные результаты." in html(response)
@@ -209,8 +257,8 @@ def test_path_limit_and_unbounded_depth(client):
 
 @pytest.mark.parametrize(("target", "status", "message"), [
     ("start", 400, "Выберите курс, отличный от исходного."),
-    ("missing", 404, "Целевой курс не найден."),
-    ("invalid", 400, "Выберите целевой курс из списка."),
+    ("missing", 404, "Выбранный курс не найден."),
+    ("invalid", 400, "Выберите курс из списка."),
 ])
 def test_path_rejects_invalid_target(client, target, status, message):
     response = client.get(
@@ -242,30 +290,36 @@ def test_rejected_dependency_leaves_graph_unchanged(
     assert graph_snapshot(driver) == before
 
 
-def test_add_and_delete_preserve_catalog_state(client, driver):
+@pytest.mark.parametrize("incoming", [False, True])
+def test_add_and_delete_preserve_catalog_state(client, driver, incoming):
     query = "?" + urlencode(CATALOG_QUERY)
-    source = requirements("start")
+    direct_section = "successors" if incoming else "requirements"
+    opposite_section = "requirements" if incoming else "successors"
+    source = f"{detail('start')}/{direct_section}"
+    field = "successor_id" if incoming else "prerequisite_id"
     remove = f"{source}/{IDS['isolated']}/delete"
     expected_params = query_values(query)
     before = graph_snapshot(driver)
 
     response = client.post(
-        source + query, data={"prerequisite_id": IDS["isolated"]}
+        source + query, data={field: IDS["isolated"]}
     )
     assert response.status_code == 303
     assert urlsplit(response.location).path == detail("start")
+    assert urlsplit(response.location).fragment == direct_section
     assert query_values(response.location) == expected_params
     updated = client.get(response.location)
-    assert 'role="status">Зависимость добавлена.' in section(updated, "requirements")
-    direct = links(section(updated, "requirements"))
+    assert 'role="status">Зависимость добавлена.' in section(updated, direct_section)
+    direct = links(section(updated, direct_section))
     new_link = next(url for url in direct if urlsplit(url).path == detail("isolated"))
     assert query_values(new_link) == expected_params
     linked = client.get(new_link)
     assert any(urlsplit(url).path == detail("start")
-               for url in links(section(linked, "dependents")))
+               for url in links(section(linked, opposite_section)))
     pending = graph_snapshot(driver)
     assert pending[0] == before[0]
-    assert (IDS["start"], IDS["isolated"]) in pending[1]
+    edge = (IDS["isolated"], IDS["start"]) if incoming else (IDS["start"], IDS["isolated"])
+    assert edge in pending[1]
 
     for url in (source, remove):
         assert client.get(url + query).status_code == 405
@@ -276,8 +330,9 @@ def test_add_and_delete_preserve_catalog_state(client, driver):
     assert response.status_code == 303
     assert query_values(response.location) == expected_params
     assert urlsplit(response.location).path == detail("start")
+    assert urlsplit(response.location).fragment == direct_section
     deleted = client.get(response.location)
-    assert 'role="status">Зависимость удалена.' in section(deleted, "requirements")
+    assert 'role="status">Зависимость удалена.' in section(deleted, direct_section)
     assert graph_snapshot(driver) == before
 
 
@@ -287,6 +342,33 @@ def test_delete_cannot_remove_an_incoming_or_indirect_dependency(client, driver)
         response = client.post(f"{requirements(source)}/{IDS[target]}/delete")
         assert response.status_code == 404
         assert "Прямая зависимость не найдена" in section(response, "requirements")
+    assert graph_snapshot(driver) == before
+
+
+def test_delete_successor_cannot_remove_an_outgoing_or_indirect_dependency(client, driver):
+    before = graph_snapshot(driver)
+    for opened, other in (("start", "left"), ("foundation", "start")):
+        response = client.post(f"{successors(opened)}/{IDS[other]}/delete")
+        assert response.status_code == 404
+        assert "Прямая зависимость не найдена" in section(response, "successors")
+    assert graph_snapshot(driver) == before
+
+
+@pytest.mark.parametrize(("opened", "selected", "status", "message"), [
+    ("start", "start", 400, "Курс не может требовать самого себя."),
+    ("foundation", "middle", 409, "Такая прямая зависимость уже существует."),
+    ("start", "left", 409, "Добавление этой зависимости создаст цикл."),
+    ("start", "foundation", 409, "Добавление этой зависимости создаст цикл."),
+    ("start", "missing", 404, "Последующий курс не найден."),
+])
+def test_rejected_incoming_relation_keeps_graph_unchanged(
+    client, driver, opened, selected, status, message
+):
+    before = graph_snapshot(driver)
+    response = client.post(successors(opened), data={"successor_id": IDS[selected]})
+    assert response.status_code == status
+    assert message in section(response, "successors")
+    assert message not in section(response, "requirements")
     assert graph_snapshot(driver) == before
 
 

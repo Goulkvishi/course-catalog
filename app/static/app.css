@@ -363,7 +363,7 @@ details[open] > summary::after { transform: rotate(225deg); margin-bottom: -.2re
 }
 .graph-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
     align-items: start;
 }
@@ -390,6 +390,14 @@ details[open] > summary::after { transform: rotate(225deg); margin-bottom: -.2re
     min-width: 1.65rem;
     text-align: center;
     font-size: .87rem;
+}
+.depth-group + .depth-group { margin-top: .75rem; }
+.depth-heading {
+    padding: .36rem .55rem;
+    background: var(--canvas);
+    border-radius: .45rem;
+    font-size: .9rem;
+    font-weight: 700;
 }
 .related-list {
     list-style: none;
@@ -422,13 +430,6 @@ details[open] > summary::after { transform: rotate(225deg); margin-bottom: -.2re
     padding-right: .45rem;
 }
 .graph-direction { color: var(--muted); font-size: .86rem; }
-.graph-direction code {
-    margin-right: .32rem;
-    padding: .14rem .34rem;
-    border-radius: .3rem;
-    background: var(--accent-tint);
-    color: var(--accent-dark);
-}
 .chain-results { margin: 0; padding-left: 1.55rem; }
 .chain-results li { padding: .52rem .42rem; border-top: 1px solid var(--line); }
 .chain-results li::marker {
@@ -458,6 +459,12 @@ details[open] > summary::after { transform: rotate(225deg); margin-bottom: -.2re
     font-weight: 650;
     overflow-wrap: anywhere;
 }
+.chain-course {
+    display: grid;
+    min-width: 0;
+}
+.chain-current a { background: var(--accent); color: white; }
+.chain-caption { color: var(--muted); font-size: .75rem; margin-top: .12rem; }
 .chain-arrow {
     flex: 0 0 auto;
     color: var(--muted);
@@ -473,9 +480,10 @@ details[open] > summary::after { transform: rotate(225deg); margin-bottom: -.2re
 
 @media (min-width: 992px) {
     #requirements { grid-area: 1 / 1; }
-    #prerequisites { grid-area: 1 / 2; }
-    #dependents { grid-area: 2 / 2; }
-    #paths { grid-area: 2 / 1; }
+    #prerequisites { grid-area: 2 / 1; }
+    #successors { grid-area: 1 / 2; }
+    #all-successors { grid-area: 2 / 2; }
+    #paths { grid-column: 1 / -1; }
 }
 
 @media (min-width: 1200px) {

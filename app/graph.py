@@ -22,7 +22,20 @@ def all_requirements(session, course_id):
     return _course_list(
         session,
         """
-        MATCH (:Course {id: $id})-[:REQUIRES*1..]->(course:Course)
+        MATCH path = (:Course {id: $id})-[:REQUIRES*1..]->(course:Course)
+        WITH course, min(length(path)) AS depth
+        RETURN course {.id, .title, .category, depth: depth} AS course
+        ORDER BY course.depth, toLower(course.title), course.id
+        """,
+        course_id,
+    )
+
+
+def direct_successors(session, course_id):
+    return _course_list(
+        session,
+        """
+        MATCH (:Course {id: $id})<-[:REQUIRES]-(course:Course)
         RETURN DISTINCT course
         ORDER BY toLower(course.title), course.id
         """,
@@ -30,13 +43,14 @@ def all_requirements(session, course_id):
     )
 
 
-def dependent_courses(session, course_id):
+def all_successors(session, course_id):
     return _course_list(
         session,
         """
-        MATCH (:Course {id: $id})<-[:REQUIRES*1..]-(course:Course)
-        RETURN DISTINCT course
-        ORDER BY toLower(course.title), course.id
+        MATCH path = (:Course {id: $id})<-[:REQUIRES*1..]-(course:Course)
+        WITH course, min(length(path)) AS depth
+        RETURN course {.id, .title, .category, depth: depth} AS course
+        ORDER BY course.depth, toLower(course.title), course.id
         """,
         course_id,
     )
@@ -55,19 +69,26 @@ def other_courses(session, course_id):
     )
 
 
-def dependency_paths(session, source_id, target_id):
+def dependency_paths(session, course_id, selected_id):
     result = session.run(
         """
-        MATCH path = (a:Course {id: $source_id})-[:REQUIRES*1..]->
-                     (b:Course {id: $target_id})
-        WHERE a <> b
-        RETURN [n IN nodes(path) | n {.id, .title, .category}] AS courses,
+        MATCH (current:Course {id: $course_id}),
+              (selected:Course {id: $selected_id})
+        WHERE current <> selected
+        CALL (current, selected) {
+            MATCH path = (current)-[:REQUIRES*1..]->(selected)
+            RETURN path
+            UNION ALL
+            MATCH path = (selected)-[:REQUIRES*1..]->(current)
+            RETURN path
+        }
+        RETURN [n IN reverse(nodes(path)) | n {.id, .title, .category}] AS courses,
                length(path) AS hops
         ORDER BY hops, [n IN courses | n.title], [n IN courses | n.id]
         LIMIT $limit
         """,
-        source_id=str(source_id),
-        target_id=str(target_id),
+        course_id=str(course_id),
+        selected_id=str(selected_id),
         limit=PATH_DISPLAY_LIMIT + 1,
     )
     return [record.data() for record in result]

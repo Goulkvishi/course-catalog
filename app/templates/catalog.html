@@ -44,7 +44,7 @@
                 </fieldset>
                 <div class="filter-actions">
                     <button class="btn btn-primary" type="submit">Применить</button>
-                    <a class="btn btn-outline-secondary" href="{{ url_for('pages.catalog') }}">Сбросить</a>
+                    <a class="btn btn-outline-secondary" href="{{ url_for('pages.catalog', **g.catalog_sort_query) }}">Сбросить фильтры</a>
                 </div>
             </div>
         </details>
@@ -84,6 +84,7 @@
                 <div class="button-row">
                     <button class="btn btn-outline-secondary btn-sm" type="button" data-sort-add hidden>+ Критерий</button>
                     <button class="btn btn-primary btn-sm" type="submit">Применить сортировку</button>
+                    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('pages.catalog', **g.catalog_filter_query) }}">Сбросить сортировку</a>
                 </div>
             </div>
         </details>
@@ -125,7 +126,6 @@
         {% else %}
         <div class="panel panel-pad empty-panel">
             <h2>Курсы не найдены.</h2>
-            <a href="{{ url_for('pages.catalog') }}">Сбросить фильтры</a>
         </div>
         {% endif %}
         {% endif %}

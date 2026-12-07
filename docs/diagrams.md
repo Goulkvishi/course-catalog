@@ -41,7 +41,7 @@ flowchart LR
     right -->|REQUIRES| target
 ```
 
-Каждый узел `Course` содержит `id`, `title`, `description`, `category`, `duration`, `difficulty` и `price`. Связь идёт от зависимого курса к предварительному. В примере четыре узла образуют две разные цепочки к общей цели. [Описание модели](data-model.md).
+Каждый узел `Course` содержит `id`, `title`, `description`, `category`, `duration`, `difficulty` и `price`. Связь идёт от последующего курса к предварительному. В примере четыре узла образуют две разные цепочки к общей цели. В интерфейсе стрелки цепочек показывают порядок изучения. [Описание модели](data-model.md).
 
 ## Варианты использования
 
@@ -51,21 +51,27 @@ flowchart LR
     subgraph app["Каталог учебных курсов"]
         list(["Просмотреть и отфильтровать каталог"])
         sort(["Выбрать порядок сортировки"])
+        resetFilters(["Сбросить фильтры"])
+        resetSort(["Сбросить сортировку"])
         detail(["Открыть карточку курса"])
         create(["Добавить курс"])
         edit(["Редактировать курс"])
         delete(["Подтвердить удаление курса"])
-        relations(["Добавить или удалить зависимость"])
-        traverse(["Просмотреть предварительные и зависимые курсы"])
-        chains(["Найти направленные цепочки"])
+        prerequisites(["Добавить или удалить прямой предварительный курс"])
+        successors(["Добавить или удалить прямой последующий курс"])
+        traverse(["Просмотреть полные списки по глубине"])
+        chains(["Найти цепочки в обоих направлениях"])
     end
     student --- list
     student --- sort
+    student --- resetFilters
+    student --- resetSort
     student --- detail
     student --- create
     student --- edit
     student --- delete
-    student --- relations
+    student --- prerequisites
+    student --- successors
     student --- traverse
     student --- chains
 ```
