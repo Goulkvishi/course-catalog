@@ -234,6 +234,21 @@ def test_catalog_state_in_links_and_selected_values(client):
     assert 'value="title:asc" selected' in html(client.get("/courses"))
 
 
+def test_status_navigation_keeps_catalog_state(client):
+    query = {"title": "[ввод].", "price_max": "0", "sort": ["price:desc", "title:asc"]}
+    expected = {"title": ["[ввод]."], "price_max": ["0"], "sort": query["sort"]}
+    catalog = client.get("/courses", query_string=query)
+    status_url = next(url for url in urls(catalog) if urlsplit(url).path == "/")
+    assert query_values(status_url) == expected
+
+    status = client.get(status_url)
+    assert status.status_code == 200
+    for url in urls(status):
+        if urlsplit(url).path == "/courses":
+            assert query_values(url) == expected
+    assert any(urlsplit(url).path == "/courses" for url in urls(status))
+
+
 def test_crud_preserves_uuid_and_keeps_unrelated_courses_and_relationships(client, driver):
     query = "?price_min=0&sort=price:desc&sort=title:asc"
     properties = {

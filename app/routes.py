@@ -46,23 +46,14 @@ REQUIREMENT_ERRORS = {
 
 @pages.get("/")
 def home():
-    driver = current_app.extensions["neo4j"]
-    try:
-        with driver.session(
-            database=DATABASE, default_access_mode=READ_ACCESS
-        ) as session:
-            total = count_courses(session)
-    # При исчезновении имени сервиса из Docker DNS драйвер выдаёт ValueError.
-    except (DriverError, Neo4jError, ValueError):
-        current_app.logger.warning("Не удалось получить количество курсов из Neo4j.")
-        return render_template("index.html", total=None), 503
-
+    with course_session() as session:
+        total = count_courses(session)
     return render_template("index.html", total=total)
 
 
 @pages.before_request
 def prepare_catalog_state():
-    if request.endpoint == "pages.home":
+    if request.endpoint == "pages.home" and not request.args:
         return
 
     filters, errors = validate_filters(request.args)
@@ -82,7 +73,7 @@ def prepare_catalog_state():
         g.catalog_query = {key: request.args[key] for key in filters}
         if sorting:
             g.catalog_query["sort"] = sort_values
-    elif request.endpoint != "pages.catalog":
+    elif request.endpoint not in ("pages.catalog", "pages.home"):
         return render_template(
             "error.html", message="Исправьте параметры фильтрации и сортировки."
         ), 400
@@ -299,6 +290,8 @@ def not_found(_error):
 
 @pages.errorhandler(503)
 def database_unavailable(_error):
+    if request.endpoint == "pages.home":
+        return render_template("index.html", total=None), 503
     return render_template(
         "error.html", message="База данных недоступна. Повторите попытку позже."
     ), 503

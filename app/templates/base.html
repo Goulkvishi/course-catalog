@@ -18,7 +18,7 @@
             </a>
             <nav class="site-nav" aria-label="Основная навигация">
                 <a href="{{ catalog_url() }}"{% if request.path.startswith('/courses') %} aria-current="{{ 'page' if request.endpoint == 'pages.catalog' else 'location' }}"{% endif %}>Каталог</a>
-                <a href="{{ url_for('pages.home') }}"{% if request.endpoint == 'pages.home' %} aria-current="page"{% endif %}>Состояние базы</a>
+                <a href="{{ catalog_url('pages.home') }}"{% if request.endpoint == 'pages.home' %} aria-current="page"{% endif %}>Состояние базы</a>
             </nav>
         </div>
     </header>
