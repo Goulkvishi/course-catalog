@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from uuid import UUID
 
 from flask import (
     Blueprint,
@@ -13,7 +14,7 @@ from flask import (
 from neo4j import READ_ACCESS, WRITE_ACCESS
 from neo4j.exceptions import DriverError, Neo4jError
 
-from . import repository
+from . import graph, repository
 from .database import DATABASE, count_courses
 from .validation import (
     DEFAULT_SORT,
@@ -33,6 +34,12 @@ SORT_CHOICES = {
         ("asc", "по возрастанию"),
         ("desc", "по убыванию"),
     )
+}
+REQUIREMENT_ERRORS = {
+    "self": ("Курс не может требовать самого себя.", 400),
+    "duplicate": ("Такая прямая зависимость уже существует.", 409),
+    "cycle": ("Добавление этой зависимости создаст цикл.", 409),
+    "missing": ("Предварительный курс не найден.", 404),
 }
 
 
@@ -130,7 +137,104 @@ def catalog():
 
 @pages.get("/courses/<uuid:course_id>")
 def course_detail(course_id):
-    return render_template("course_detail.html", course=find_course(course_id))
+    return render_course_detail(course_id, target_value=request.args.get("target_id"))
+
+
+def selected_course_id(value):
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
+
+
+def render_course_detail(
+    course_id,
+    *,
+    target_value=None,
+    prerequisite_id=None,
+    requirement_error=None,
+    status=200,
+):
+    target_id = None
+    path_error = None
+    paths = []
+    with course_session() as session:
+        course = repository.get_course(session, course_id)
+        if course is None:
+            abort(404)
+        direct = graph.direct_requirements(session, course_id)
+        prerequisites = graph.all_requirements(session, course_id)
+        dependents = graph.dependent_courses(session, course_id)
+        choices = graph.other_courses(session, course_id)
+        if target_value is not None:
+            target_id = selected_course_id(target_value)
+            if target_id is None:
+                path_error, status = "Выберите целевой курс из списка.", 400
+            elif target_id == course_id:
+                path_error, status = "Выберите курс, отличный от исходного.", 400
+            elif repository.get_course(session, target_id) is None:
+                path_error, status = "Целевой курс не найден.", 404
+            else:
+                paths = graph.dependency_paths(session, course_id, target_id)
+
+    return render_template(
+        "course_detail.html",
+        course=course,
+        direct=direct,
+        prerequisites=prerequisites,
+        dependents=dependents,
+        choices=choices,
+        selected_prerequisite=str(prerequisite_id) if prerequisite_id else "",
+        selected_target=str(target_id) if target_id else "",
+        requirement_error=requirement_error,
+        path_error=path_error,
+        paths=paths[: graph.PATH_DISPLAY_LIMIT],
+        more_paths=len(paths) > graph.PATH_DISPLAY_LIMIT,
+        path_limit=graph.PATH_DISPLAY_LIMIT,
+    ), status
+
+
+@pages.post("/courses/<uuid:course_id>/requirements")
+def requirement_add(course_id):
+    prerequisite_id = selected_course_id(request.form.get("prerequisite_id", ""))
+    if prerequisite_id is None:
+        return render_course_detail(
+            course_id,
+            requirement_error="Выберите предварительный курс из списка.",
+            status=400,
+        )
+
+    with course_session(WRITE_ACCESS) as session:
+        result = session.execute_write(
+            graph.add_requirement, course_id, prerequisite_id
+        )
+    if result == "added":
+        return redirect(catalog_url(
+            "pages.course_detail", course_id=course_id, _anchor="requirements"
+        ), code=303)
+
+    message, status = REQUIREMENT_ERRORS[result]
+    return render_course_detail(
+        course_id,
+        prerequisite_id=prerequisite_id,
+        requirement_error=message,
+        status=status,
+    )
+
+
+@pages.post(
+    "/courses/<uuid:course_id>/requirements/<uuid:prerequisite_id>/delete"
+)
+def requirement_delete(course_id, prerequisite_id):
+    with course_session(WRITE_ACCESS) as session:
+        deleted = graph.delete_requirement(session, course_id, prerequisite_id)
+    if deleted:
+        return redirect(catalog_url(
+            "pages.course_detail", course_id=course_id, _anchor="requirements"
+        ), code=303)
+    return render_course_detail(
+        course_id, requirement_error="Прямая зависимость не найдена.", status=404
+    )
 
 
 def render_course_form(course_id, values, errors):

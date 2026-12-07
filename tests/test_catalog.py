@@ -1,16 +1,13 @@
-import os
 import re
 from html import unescape
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID
 
 import pytest
-from neo4j import GraphDatabase
 
 from app import create_app
-from app.database import DATABASE, ensure_schema
+from app.database import DATABASE
 
-TEST_PROJECT_PREFIX = "course-catalog-stage2-check"
 COURSES = [
     {
         "id": str(UUID(int=index)),
@@ -34,38 +31,20 @@ COURSES = [
 
 
 @pytest.fixture(scope="module")
-def driver():
-    password = os.environ.get("CATALOG_TEST_PASSWORD")
-    project = os.environ.get("CATALOG_TEST_PROJECT")
-    if not password and not project:
-        pytest.skip("Требуется отдельная тестовая Neo4j.")
-    allowed_project = re.fullmatch(
-        TEST_PROJECT_PREFIX + r"(?:-[a-z0-9]+)?", project or ""
-    )
-    if not password or not allowed_project:
-        pytest.fail("Укажите пароль и уникальное имя тестового Compose-проекта.")
-
-    # Адрес рабочего экземпляра нельзя передать через переменные приложения.
-    uri = f"bolt://{project}-neo4j-1:7687"
-    with GraphDatabase.driver(uri, auth=("neo4j", password)) as connection:
-        with connection.session(database=DATABASE) as session:
-            total = session.run("MATCH (n) RETURN count(n) AS total").single()
-            if total["total"]:
-                pytest.fail("Тестовая Neo4j должна быть пустой. Запись отменена.")
-        ensure_schema(connection)
-        with connection.session(database=DATABASE) as session:
+def driver(isolated_driver):
+    try:
+        with isolated_driver.session(database=DATABASE) as session:
             session.run(
                 "UNWIND $rows AS row CREATE (c:Course) SET c = row",
                 rows=COURSES,
             ).consume()
-        try:
-            yield connection
-        finally:
-            with connection.session(database=DATABASE) as session:
-                session.run(
-                    "MATCH (c:Course) WHERE c.id IN $ids DETACH DELETE c",
-                    ids=[course["id"] for course in COURSES],
-                ).consume()
+        yield isolated_driver
+    finally:
+        with isolated_driver.session(database=DATABASE) as session:
+            session.run(
+                "MATCH (c:Course) WHERE c.id IN $ids DETACH DELETE c",
+                ids=[course["id"] for course in COURSES],
+            ).consume()
 
 
 @pytest.fixture
