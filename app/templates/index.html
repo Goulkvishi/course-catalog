@@ -1,17 +1,29 @@
 {% extends "base.html" %}
+{% block title %}Состояние базы · Учебные курсы{% endblock %}
 {% block content %}
-        <h1 class="mb-4">Каталог учебных курсов</h1>
-        <dl>
+<div class="page-heading">
+    <h1>Состояние базы</h1>
+    <a class="btn btn-primary" href="{{ catalog_url() }}">Открыть каталог <span aria-hidden="true">→</span></a>
+</div>
+<section class="panel panel-pad status-panel" aria-label="Сведения о базе">
+    <dl class="status-metrics">
+        <div>
             <dt>Подключение к Neo4j</dt>
             <dd>
                 {% if total is none %}
-                    Не удалось подключиться к базе данных.
+                <span class="status-pill status-offline">Недоступно</span>
                 {% else %}
-                    Подключено
+                <span class="status-pill status-online">Подключено</span>
                 {% endif %}
             </dd>
+        </div>
+        <div>
             <dt>Курсов в базе</dt>
             <dd>{{ "Нет данных" if total is none else total }}</dd>
-        </dl>
-        <a class="btn btn-primary" href="{{ catalog_url() }}">Открыть каталог</a>
+        </div>
+    </dl>
+    {% if total is none %}
+    <div class="feedback feedback-error mb-0" role="alert">Не удалось подключиться к базе данных.</div>
+    {% endif %}
+</section>
 {% endblock %}

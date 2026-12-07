@@ -1,6 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Ошибка{% endblock %}
+{% block title %}Ошибка · Учебные курсы{% endblock %}
 {% block content %}
-<h1>{{ message }}</h1>
-<a class="btn btn-outline-secondary" href="{{ catalog_url() }}">В каталог</a>
+<div class="panel panel-pad narrow-panel">
+    <h1>{{ message }}</h1>
+    <a class="btn btn-outline-secondary mt-3" href="{{ catalog_url() }}">В каталог</a>
+</div>
 {% endblock %}

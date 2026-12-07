@@ -167,8 +167,8 @@ def test_direct_transitive_and_reverse_lists(client):
     for name in ("requirements", "paths"):
         markup = section(start, name)
         assert f'<option value="{IDS["start"]}"' not in markup
-        assert f"Алгоритмы — Программирование ({IDS['left']})" in markup
-        assert f"алгоритмы — Анализ данных ({IDS['right']})" in markup
+        assert f"Алгоритмы – Программирование ({IDS['left']})" in markup
+        assert f"алгоритмы – Анализ данных ({IDS['right']})" in markup
 
 
 @pytest.mark.parametrize(("source", "target", "expected"), [
@@ -256,6 +256,7 @@ def test_add_and_delete_preserve_catalog_state(client, driver):
     assert urlsplit(response.location).path == detail("start")
     assert query_values(response.location) == expected_params
     updated = client.get(response.location)
+    assert 'role="status">Зависимость добавлена.' in section(updated, "requirements")
     direct = links(section(updated, "requirements"))
     new_link = next(url for url in direct if urlsplit(url).path == detail("isolated"))
     assert query_values(new_link) == expected_params
@@ -275,6 +276,8 @@ def test_add_and_delete_preserve_catalog_state(client, driver):
     assert response.status_code == 303
     assert query_values(response.location) == expected_params
     assert urlsplit(response.location).path == detail("start")
+    deleted = client.get(response.location)
+    assert 'role="status">Зависимость удалена.' in section(deleted, "requirements")
     assert graph_snapshot(driver) == before
 
 

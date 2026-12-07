@@ -252,6 +252,8 @@ def test_crud_preserves_uuid_and_keeps_unrelated_courses_and_relationships(clien
             assert response.status_code == 303
             assert urlsplit(response.location).path == "/courses"
             assert query_values(response.location) == query_values(query)
+            assert 'role="status">Курс добавлен.' in html(client.get(response.location))
+            assert "Курс добавлен." not in html(client.get(response.location))
             record = session.run(
                 "MATCH (c:Course {title: $title}) RETURN c", title=title
             ).single(strict=True)
@@ -276,6 +278,7 @@ def test_crud_preserves_uuid_and_keeps_unrelated_courses_and_relationships(clien
             response = client.post(detail + "/edit" + query, data=updated)
             assert response.status_code == 303
             assert query_values(response.location) == query_values(query)
+            assert 'role="status">Изменения сохранены.' in html(client.get(response.location))
             saved = session.run(
                 "MATCH (c:Course {id: $id}) RETURN c", id=course_id
             ).single(strict=True)["c"]
@@ -292,6 +295,7 @@ def test_crud_preserves_uuid_and_keeps_unrelated_courses_and_relationships(clien
             response = client.post(detail + "/delete" + query)
             assert response.status_code == 303
             assert query_values(response.location) == query_values(query)
+            assert 'role="status">Курс удалён.' in html(client.get(response.location))
             assert client.get(detail).status_code == 404
             assert client.post(detail + "/edit", data=updated).status_code == 404
             assert client.post(detail + "/delete").status_code == 404

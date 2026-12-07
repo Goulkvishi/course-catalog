@@ -5,6 +5,7 @@ from flask import (
     Blueprint,
     abort,
     current_app,
+    flash,
     g,
     redirect,
     render_template,
@@ -209,6 +210,7 @@ def requirement_add(course_id):
             graph.add_requirement, course_id, prerequisite_id
         )
     if result == "added":
+        flash("Зависимость добавлена.", "graph")
         return redirect(catalog_url(
             "pages.course_detail", course_id=course_id, _anchor="requirements"
         ), code=303)
@@ -229,6 +231,7 @@ def requirement_delete(course_id, prerequisite_id):
     with course_session(WRITE_ACCESS) as session:
         deleted = graph.delete_requirement(session, course_id, prerequisite_id)
     if deleted:
+        flash("Зависимость удалена.", "graph")
         return redirect(catalog_url(
             "pages.course_detail", course_id=course_id, _anchor="requirements"
         ), code=303)
@@ -266,6 +269,7 @@ def course_form(course_id):
             repository.create_course(session, properties)
         elif not repository.update_course(session, course_id, properties):
             abort(404)
+    flash("Курс добавлен." if course_id is None else "Изменения сохранены.", "success")
     return redirect(catalog_url(), code=303)
 
 
@@ -282,6 +286,7 @@ def course_delete(course_id):
         deleted = repository.delete_course(session, course_id)
     if not deleted:
         abort(404)
+    flash("Курс удалён.", "success")
     return redirect(catalog_url(), code=303)
 
 

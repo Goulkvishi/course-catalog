@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Удаление курса' if confirm_delete else course.title }}{% endblock %}
+{% block title %}{{ 'Удаление курса' if confirm_delete else course.title }} · Учебные курсы{% endblock %}
 {% macro course_link(item) -%}
 <a href="{{ catalog_url('pages.course_detail', course_id=item.id) }}"
    title="{{ item.category }} · {{ item.id }}">{{ item.title }}</a>
@@ -8,137 +8,167 @@
     <option value="">Выберите курс</option>
     {% for item in choices %}
     <option value="{{ item.id }}"{% if item.id == selected %} selected{% endif %}>
-        {{ item.title }} — {{ item.category }} ({{ item.id }})
+        {{ item.title }} – {{ item.category }} ({{ item.id }})
     </option>
     {% endfor %}
 {% endmacro %}
+{% macro related_courses(items, empty_message, label) %}
+    {% if items %}
+    <ul class="related-list{% if items | length > 8 %} list-scroll{% endif %}"
+        {% if items | length > 8 %}tabindex="0" aria-label="{{ label }}"{% endif %}>
+        {% for item in items %}
+        <li>{{ course_link(item) }}<span class="related-category">{{ item.category }}</span></li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty-note">{{ empty_message }}</p>
+    {% endif %}
+{% endmacro %}
 {% block content %}
+<a class="back-link" href="{{ catalog_url() }}"><span aria-hidden="true">←</span> В каталог</a>
 {% if confirm_delete %}
-<h1>Удаление курса</h1>
-<p>Удалить курс «{{ course.title }}» из категории «{{ course.category }}»?</p>
-<form method="post" action="{{ catalog_url('pages.course_delete', course_id=course.id) }}">
-    <button class="btn btn-danger" type="submit">Подтвердить удаление</button>
-    <a class="btn btn-outline-secondary" href="{{ catalog_url() }}">Отмена</a>
-</form>
+<div class="page-heading"><h1>Удаление курса</h1></div>
+<div class="panel panel-pad narrow-panel">
+    <h2 class="panel-title">{{ course.title }}</h2>
+    <p class="mb-2"><span class="category-pill">{{ course.category }}</span></p>
+    <p class="course-id">{{ course.id }}</p>
+    <p class="feedback feedback-error">Курс будет удалён из каталога вместе со всеми его связями.</p>
+    <form class="button-row" method="post" action="{{ catalog_url('pages.course_delete', course_id=course.id) }}">
+        <button class="btn btn-danger" type="submit">Подтвердить удаление</button>
+        <a class="btn btn-outline-secondary" href="{{ catalog_url() }}">Отмена</a>
+    </form>
+</div>
 {% else %}
-<h1>{{ course.title }}</h1>
-<dl>
-    <dt>Описание</dt>
-    <dd style="white-space: pre-wrap">{{ course.description }}</dd>
-    <dt>Категория</dt>
-    <dd>{{ course.category }}</dd>
-    <dt>Длительность</dt>
-    <dd>{{ course.duration }} ч</dd>
-    <dt>Сложность</dt>
-    <dd>{{ course.difficulty }} из 5</dd>
-    <dt>Цена</dt>
-    <dd>{{ course.price }} руб.</dd>
-    <dt>Идентификатор</dt>
-    <dd class="text-break">{{ course.id }}</dd>
-</dl>
-<a class="btn btn-outline-secondary" href="{{ catalog_url() }}">В каталог</a>
-<a class="btn btn-primary" href="{{ catalog_url('pages.course_form', course_id=course.id) }}">Редактировать</a>
-<a class="btn btn-outline-danger" href="{{ catalog_url('pages.course_delete', course_id=course.id) }}">Удалить</a>
-
-<section id="requirements" class="mt-4">
-    <h2 class="h4">Прямые предварительные курсы</h2>
-    {% if direct %}
-    <ul class="list-group mb-3">
-        {% for item in direct %}
-        <li class="list-group-item d-flex flex-wrap gap-2 justify-content-between align-items-center">
-            <span>{{ course_link(item) }} — {{ item.category }}</span>
-            <form method="post"
-                  action="{{ catalog_url('pages.requirement_delete', course_id=course.id, prerequisite_id=item.id) }}">
-                <button class="btn btn-sm btn-outline-danger" type="submit"
-                        aria-label="Удалить зависимость от курса {{ item.title }}, {{ item.category }}">Удалить связь</button>
-            </form>
-        </li>
-        {% endfor %}
-    </ul>
-    {% else %}
-    <p>Прямых предварительных курсов нет.</p>
-    {% endif %}
-    {% if requirement_error %}
-    <p class="text-danger" role="alert">{{ requirement_error }}</p>
-    {% endif %}
-    {% if choices %}
-    <form method="post" class="mb-3"
-          action="{{ catalog_url('pages.requirement_add', course_id=course.id) }}">
-        <label class="form-label" for="prerequisite-id">Предварительный курс</label>
-        <select class="form-select mb-2" id="prerequisite-id" name="prerequisite_id" required>
-            {{ course_options(selected_prerequisite) }}
-        </select>
-        <button class="btn btn-outline-primary" type="submit">Добавить зависимость</button>
-    </form>
-    {% else %}
-    <p>В каталоге пока нет других курсов для добавления зависимости.</p>
-    {% endif %}
+<div class="page-heading">
+    <div>
+        <span class="category-pill mb-2">{{ course.category }}</span>
+        <h1>{{ course.title }}</h1>
+    </div>
+    <div class="button-row">
+        <a class="btn btn-outline-secondary" href="{{ catalog_url('pages.course_form', course_id=course.id) }}">Редактировать</a>
+        <a class="btn btn-outline-danger" href="{{ catalog_url('pages.course_delete', course_id=course.id) }}">Удалить курс</a>
+    </div>
+</div>
+<section class="panel panel-pad course-overview" aria-labelledby="course-overview-title">
+    <div>
+        <h2 class="panel-title" id="course-overview-title">Описание</h2>
+        <p class="course-description">{{ course.description }}</p>
+        <p class="course-id mb-0">UUID <code>{{ course.id }}</code></p>
+    </div>
+    <dl class="course-metrics">
+        <div><dt>Длительность</dt><dd>{{ '{:,}'.format(course.duration) | replace(',', ' ') }} ч</dd></div>
+        <div><dt>Сложность</dt><dd>{{ course.difficulty }} / 5</dd></div>
+        <div><dt>Цена</dt><dd>{{ '{:,}'.format(course.price) | replace(',', ' ') }} ₽</dd></div>
+    </dl>
 </section>
+<nav class="section-nav" aria-label="Зависимости курса">
+    <a href="#requirements">Прямые</a>
+    <a href="#prerequisites">Все предварительные</a>
+    <a href="#dependents">Зависимые</a>
+    <a href="#paths">Цепочки</a>
+</nav>
 
-<section id="prerequisites" class="mt-4">
-    <h2 class="h4">Все предварительные курсы</h2>
-    {% if prerequisites %}
-    <ul>
-        {% for item in prerequisites %}
-        <li>{{ course_link(item) }} — {{ item.category }}</li>
+<div class="graph-layout">
+    <section id="requirements" class="panel panel-pad" aria-labelledby="requirements-title">
+        <h2 class="panel-title" id="requirements-title">Прямые предварительные курсы</h2>
+        {% for message in get_flashed_messages(category_filter=['graph']) %}
+        <p class="feedback feedback-success" role="status">{{ message }}</p>
         {% endfor %}
-    </ul>
-    {% else %}
-    <p>У курса нет предварительных курсов.</p>
-    {% endif %}
-</section>
+        {% if requirement_error %}
+        <p class="feedback feedback-error" role="alert">{{ requirement_error }}</p>
+        {% endif %}
+        {% if choices %}
+        <form class="graph-form" method="post"
+              action="{{ catalog_url('pages.requirement_add', course_id=course.id) }}">
+            <div>
+                <label class="form-label" for="prerequisite-id">Предварительный курс</label>
+                <select class="form-select" id="prerequisite-id" name="prerequisite_id" required>
+                    {{ course_options(selected_prerequisite) }}
+                </select>
+            </div>
+            <button class="btn btn-primary" type="submit">Добавить зависимость</button>
+        </form>
+        {% else %}
+        <p class="empty-note">В каталоге пока нет других курсов для добавления зависимости.</p>
+        {% endif %}
+        {% if direct %}
+        <ul class="related-list direct-list{% if direct | length > 8 %} list-scroll{% endif %}"
+            {% if direct | length > 8 %}tabindex="0" aria-label="Прямые предварительные курсы"{% endif %}>
+            {% for item in direct %}
+            <li>
+                <div>{{ course_link(item) }}<span class="related-category">{{ item.category }}</span></div>
+                <form method="post"
+                      action="{{ catalog_url('pages.requirement_delete', course_id=course.id, prerequisite_id=item.id) }}">
+                    <button class="btn btn-sm btn-outline-danger" type="submit"
+                            aria-label="Удалить зависимость от курса {{ item.title }}, {{ item.category }}">Удалить связь</button>
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty-note">Прямых предварительных курсов нет.</p>
+        {% endif %}
+    </section>
 
-<section id="dependents" class="mt-4">
-    <h2 class="h4">Курсы, зависящие от этого курса</h2>
-    {% if dependents %}
-    <ul>
-        {% for item in dependents %}
-        <li>{{ course_link(item) }} — {{ item.category }}</li>
-        {% endfor %}
-    </ul>
-    {% else %}
-    <p>Другие курсы не зависят от этого курса.</p>
-    {% endif %}
-</section>
+    <section id="prerequisites" class="panel panel-pad" aria-labelledby="prerequisites-title">
+        <h2 class="panel-title panel-count" id="prerequisites-title">Все предварительные курсы <span>{{ prerequisites | length }}</span></h2>
+        {{ related_courses(prerequisites, 'У курса нет предварительных курсов.', 'Все предварительные курсы') }}
+    </section>
 
-<section id="paths" class="mt-4">
-    <h2 class="h4">Цепочки зависимостей</h2>
-    {% if choices %}
-    <form method="get" class="mb-3"
-          action="{{ url_for('pages.course_detail', course_id=course.id, _anchor='paths') }}">
-        {# GET-форма заново формирует строку запроса, включая параметры каталога. #}
-        {% for key, value in g.get('catalog_query', {}).items() %}
-            {% if key == 'sort' %}
-                {% for criterion in value %}
-                <input type="hidden" name="sort" value="{{ criterion }}">
-                {% endfor %}
-            {% else %}
-                <input type="hidden" name="{{ key }}" value="{{ value }}">
-            {% endif %}
-        {% endfor %}
-        <label class="form-label" for="target-id">Целевой курс</label>
-        <select class="form-select mb-2" id="target-id" name="target_id" required>
-            {{ course_options(selected_target) }}
-        </select>
-        <button class="btn btn-outline-primary" type="submit">Найти цепочки</button>
-    </form>
-    {% else %}
-    <p>В каталоге пока нет других курсов для поиска цепочек.</p>
-    {% endif %}
-    {% if path_error %}
-    <p class="text-danger" role="alert">{{ path_error }}</p>
-    {% elif paths %}
-    <ol>
-        {% for path in paths %}
-        <li>{% for item in path.courses %}{{ course_link(item) }}{% if not loop.last %} → {% endif %}{% endfor %}</li>
-        {% endfor %}
-    </ol>
-    {% if more_paths %}
-    <p>Показаны первые {{ path_limit }} цепочек. Есть дополнительные результаты.</p>
-    {% endif %}
-    {% elif selected_target %}
-    <p>Направленных цепочек до выбранного курса нет.</p>
-    {% endif %}
-</section>
+    <section id="dependents" class="panel panel-pad" aria-labelledby="dependents-title">
+        <h2 class="panel-title panel-count" id="dependents-title">Курсы, зависящие от этого курса <span>{{ dependents | length }}</span></h2>
+        {{ related_courses(dependents, 'Другие курсы не зависят от этого курса.', 'Зависимые курсы') }}
+    </section>
+
+    <section id="paths" class="panel panel-pad" aria-labelledby="paths-title">
+        <h2 class="panel-title" id="paths-title">Цепочки зависимостей</h2>
+        <p class="graph-direction"><code>REQUIRES</code> Курс <span aria-label="требует">→</span> предварительный курс</p>
+        {% if choices %}
+        <form method="get" class="graph-form"
+              action="{{ url_for('pages.course_detail', course_id=course.id, _anchor='paths') }}">
+            {# GET-форма заново формирует строку запроса, включая параметры каталога. #}
+            {% for key, value in g.get('catalog_query', {}).items() %}
+                {% if key == 'sort' %}
+                    {% for criterion in value %}
+                    <input type="hidden" name="sort" value="{{ criterion }}">
+                    {% endfor %}
+                {% else %}
+                    <input type="hidden" name="{{ key }}" value="{{ value }}">
+                {% endif %}
+            {% endfor %}
+            <div>
+                <label class="form-label" for="target-id">Целевой курс</label>
+                <select class="form-select" id="target-id" name="target_id" required>
+                    {{ course_options(selected_target) }}
+                </select>
+            </div>
+            <button class="btn btn-primary" type="submit">Найти цепочки</button>
+        </form>
+        {% else %}
+        <p class="empty-note">В каталоге пока нет других курсов для поиска цепочек.</p>
+        {% endif %}
+        {% if path_error %}
+        <p class="feedback feedback-error mb-0" role="alert">{{ path_error }}</p>
+        {% elif paths %}
+        {% if more_paths %}
+        <p class="feedback feedback-info">Показаны первые {{ path_limit }} цепочек. Есть дополнительные результаты.</p>
+        {% endif %}
+        <ol class="chain-results{% if paths | length > 8 %} list-scroll{% endif %}"
+            {% if paths | length > 8 %}tabindex="0" aria-label="Найденные цепочки"{% endif %}>
+            {% for path in paths %}
+            <li>
+                <div class="chain">
+                    {% for item in path.courses %}
+                    <span class="chain-step">{% if not loop.first %}<span class="chain-arrow" aria-label="требует"> → </span>{% endif %}{{ course_link(item) }}</span>
+                    {% endfor %}
+                </div>
+            </li>
+            {% endfor %}
+        </ol>
+        {% elif selected_target %}
+        <p class="empty-note">Направленных цепочек до выбранного курса нет.</p>
+        {% endif %}
+    </section>
+</div>
 {% endif %}
 {% endblock %}
