@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% set heading = "Редактирование курса" if course_id else "Добавление курса" %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<h1 class="mb-3">{{ heading }}</h1>
+{% if errors %}
+<p class="text-danger" role="alert">Исправьте ошибки в форме.</p>
+{% endif %}
+<form method="post" class="col-lg-7"
+      action="{{ catalog_url('pages.course_form', course_id=course_id) }}">
+    {% for field, label in text_fields.items() %}
+    <div class="mb-3">
+        <label class="form-label" for="{{ field }}">{{ label }}</label>
+        {% if field == 'description' %}
+        <textarea id="{{ field }}" name="{{ field }}" rows="4" required
+                  class="form-control{% if field in errors %} is-invalid{% endif %}"
+                  {% if field in errors %}aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}>{{ values.get(field, '') }}</textarea>
+        {% else %}
+        <input id="{{ field }}" name="{{ field }}" required value="{{ values.get(field, '') }}"
+               class="form-control{% if field in errors %} is-invalid{% endif %}"
+               {% if field in errors %}aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}>
+        {% endif %}
+        {% if field in errors %}
+        <div id="{{ field }}-error" class="text-danger">{{ errors[field] }}</div>
+        {% endif %}
+    </div>
+    {% endfor %}
+    {% for field, rules in number_fields.items() %}
+    <div class="mb-3">
+        <label class="form-label" for="{{ field }}">{{ rules[0] }}</label>
+        <input id="{{ field }}" name="{{ field }}" inputmode="numeric" required
+               value="{{ values.get(field, '') }}"
+               class="form-control{% if field in errors %} is-invalid{% endif %}"
+               {% if field in errors %}aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}>
+        {% if field in errors %}
+        <div id="{{ field }}-error" class="text-danger">{{ errors[field] }}</div>
+        {% endif %}
+    </div>
+    {% endfor %}
+    <button type="submit" class="btn btn-primary">Сохранить</button>
+    <a class="btn btn-outline-secondary" href="{{ catalog_url() }}">Отмена</a>
+</form>
+{% endblock %}

@@ -1,16 +1,5 @@
-<!doctype html>
-<html lang="ru">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Каталог учебных курсов</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css"
-          rel="stylesheet"
-          integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB"
-          crossorigin="anonymous">
-</head>
-<body>
-    <main class="container py-5">
+{% extends "base.html" %}
+{% block content %}
         <h1 class="mb-4">Каталог учебных курсов</h1>
         <dl>
             <dt>Подключение к Neo4j</dt>
@@ -24,6 +13,5 @@
             <dt>Курсов в базе</dt>
             <dd>{{ "Нет данных" if total is none else total }}</dd>
         </dl>
-    </main>
-</body>
-</html>
+        <a class="btn btn-primary" href="{{ catalog_url() }}">Открыть каталог</a>
+{% endblock %}

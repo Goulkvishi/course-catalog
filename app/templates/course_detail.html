@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Удаление курса' if confirm_delete else course.title }}{% endblock %}
+{% block content %}
+{% if confirm_delete %}
+<h1>Удаление курса</h1>
+<p>Удалить курс «{{ course.title }}» из категории «{{ course.category }}»?</p>
+<form method="post" action="{{ catalog_url('pages.course_delete', course_id=course.id) }}">
+    <button class="btn btn-danger" type="submit">Подтвердить удаление</button>
+    <a class="btn btn-outline-secondary" href="{{ catalog_url() }}">Отмена</a>
+</form>
+{% else %}
+<h1>{{ course.title }}</h1>
+<dl>
+    <dt>Описание</dt>
+    <dd style="white-space: pre-wrap">{{ course.description }}</dd>
+    <dt>Категория</dt>
+    <dd>{{ course.category }}</dd>
+    <dt>Длительность</dt>
+    <dd>{{ course.duration }} ч</dd>
+    <dt>Сложность</dt>
+    <dd>{{ course.difficulty }} из 5</dd>
+    <dt>Цена</dt>
+    <dd>{{ course.price }} руб.</dd>
+    <dt>Идентификатор</dt>
+    <dd class="text-break">{{ course.id }}</dd>
+</dl>
+<a class="btn btn-outline-secondary" href="{{ catalog_url() }}">В каталог</a>
+<a class="btn btn-primary" href="{{ catalog_url('pages.course_form', course_id=course.id) }}">Редактировать</a>
+<a class="btn btn-outline-danger" href="{{ catalog_url('pages.course_delete', course_id=course.id) }}">Удалить</a>
+{% endif %}
+{% endblock %}
