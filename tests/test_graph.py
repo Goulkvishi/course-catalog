@@ -152,6 +152,8 @@ def graph_snapshot(driver):
 def test_direct_transitive_and_reverse_lists(client):
     start = client.get(detail("start"))
     assert start.status_code == 200
+    assert f'Идентификатор курса <code>{IDS["start"]}</code>' in html(start)
+    assert "Глубина – минимальное количество переходов по графу" not in html(start)
     assert links(section(start, "requirements")) == [detail("left"), detail("right")]
     assert links(section(start, "prerequisites")) == [
         detail(name) for name in ("left", "right", "merge", "middle", "foundation")
@@ -179,25 +181,40 @@ def test_direct_transitive_and_reverse_lists(client):
 
 @pytest.mark.parametrize(("opened", "section_id", "expected"), [
     ("start", "prerequisites", [
-        (1, ["left", "right"]), (2, ["merge", "middle"]), (3, ["foundation"]),
+        ("Прямые связи", ["left", "right"]),
+        ("Через 1 курс", ["merge", "middle"]),
+        ("Через 2 курса", ["foundation"]),
     ]),
     ("foundation", "all-successors", [
-        (1, ["middle"]), (2, ["left", "merge"]), (3, ["right", "start"]),
+        ("Прямые связи", ["middle"]),
+        ("Через 1 курс", ["left", "merge"]),
+        ("Через 2 курса", ["right", "start"]),
+    ]),
+    ("fan_start", "prerequisites", [
+        ("Прямые связи", LAYERS[0]),
+        ("Через 1 курс", LAYERS[1]),
+        ("Через 2 курса", LAYERS[2]),
+        ("Через 3 курса", LAYERS[3]),
+        ("Через 4 курса", LAYERS[4]),
+        ("Через 5 курсов", LAYERS[5]),
+        ("Через 6 курсов", ["fan_end"]),
     ]),
 ])
 def test_full_lists_group_by_minimum_depth(client, opened, section_id, expected):
     markup = section(client.get(detail(opened)), section_id)
+    assert "Курсы сгруппированы по кратчайшей цепочке зависимостей" in markup
     groups = re.findall(
-        r'Глубина (\d+) <span aria-label="Количество курсов: (\d+)">\d+</span>'
+        r'<h3 class="depth-heading panel-count">([^<]+) '
+        r'<span aria-label="Количество курсов: (\d+)">\2</span>'
         r'</h3>\s*<ul[^>]*>(.*?)</ul>',
         markup,
         re.DOTALL,
     )
     assert [
-        (int(depth), int(count), links(items)) for depth, count, items in groups
+        (label, int(count), links(items)) for label, count, items in groups
     ] == [
-        (depth, len(names), [detail(name) for name in names])
-        for depth, names in expected
+        (label, len(names), [detail(name) for name in names])
+        for label, names in expected
     ]
     assert "<form" not in markup
 

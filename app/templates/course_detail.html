@@ -12,14 +12,30 @@
     </option>
     {% endfor %}
 {% endmacro %}
+{% macro depth_label(depth) -%}
+    {%- if depth == 1 -%}
+        Прямые связи
+    {%- else -%}
+        {%- set count = depth - 1 -%}
+        {%- if count % 10 == 1 and count % 100 != 11 -%}
+            {%- set noun = 'курс' -%}
+        {%- elif count % 10 in [2, 3, 4] and count % 100 not in [12, 13, 14] -%}
+            {%- set noun = 'курса' -%}
+        {%- else -%}
+            {%- set noun = 'курсов' -%}
+        {%- endif -%}
+        Через {{ count }} {{ noun }}
+    {%- endif -%}
+{%- endmacro %}
 {% macro courses_by_depth(section, title, groups, empty_message) %}
 <section id="{{ section }}" class="panel panel-pad" aria-labelledby="{{ section }}-title">
     <h2 class="panel-title" id="{{ section }}-title">{{ title }}</h2>
+    <p class="graph-hint">Курсы сгруппированы по кратчайшей цепочке зависимостей</p>
     {% if groups %}
     <div class="depth-groups list-scroll" tabindex="0" role="region" aria-label="{{ title }}">
         {% for depth, items in groups %}
         <div class="depth-group">
-            <h3 class="depth-heading panel-count">Глубина {{ depth }} <span aria-label="Количество курсов: {{ items | length }}">{{ items | length }}</span></h3>
+            <h3 class="depth-heading panel-count">{{ depth_label(depth) }} <span aria-label="Количество курсов: {{ items | length }}">{{ items | length }}</span></h3>
             <ul class="related-list">
                 {% for item in items %}
                 <li>{{ course_link(item) }}<span class="related-category">{{ item.category }}</span></li>
@@ -104,7 +120,7 @@
     <div>
         <h2 class="panel-title" id="course-overview-title">Описание</h2>
         <p class="course-description">{{ course.description }}</p>
-        <p class="course-id mb-0">UUID <code>{{ course.id }}</code></p>
+        <p class="course-id mb-0">Идентификатор курса <code>{{ course.id }}</code></p>
     </div>
     <dl class="course-metrics">
         <div><dt>Длительность</dt><dd>{{ '{:,}'.format(course.duration) | replace(',', ' ') }} ч</dd></div>
@@ -119,8 +135,6 @@
     <a href="#all-successors">Все последующие</a>
     <a href="#paths">Цепочки</a>
 </nav>
-<p class="graph-direction">Глубина – минимальное количество переходов по графу. Порядок прохождения курсов по глубине не определяется.</p>
-
 <div class="graph-layout">
     {{ direct_courses('requirements', 'Прямые предварительные курсы', 'Предварительный курс',
                       'prerequisite_id', direct, 'Прямых предварительных курсов нет.') }}
@@ -133,7 +147,7 @@
 
     <section id="paths" class="panel panel-pad" aria-labelledby="paths-title">
         <h2 class="panel-title" id="paths-title">Цепочки зависимостей</h2>
-        <p class="graph-direction">Порядок изучения: предварительный курс → последующий курс</p>
+        <p class="graph-hint">Порядок изучения: предварительный курс → последующий курс</p>
         {% if choices %}
         <form method="get" class="graph-form"
               action="{{ url_for('pages.course_detail', course_id=course.id, _anchor='paths') }}">
