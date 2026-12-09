@@ -196,12 +196,66 @@ def test_validation_preserves_course_form_and_refuses_write(client):
         "price": "-2",
     })
     assert response.status_code == 400
-    assert html(response).count("Заполните это поле.") == 2
+    assert html(response).count("Заполните это поле.") == 1
     assert "Введите целое число." in html(response)
     assert html(response).count("Допустимый диапазон") == 2
     assert "Есть описание" in html(response)
     assert 'value="2.5"' in html(response)
     assert len(row_ids(client.get("/courses"))) == len(COURSES)
+
+
+def test_optional_properties_can_be_created_and_cleared(client, driver):
+    with driver.session(database=DATABASE) as session:
+        def find():
+            return dict(session.run(
+                "MATCH (c:Course {title: 'Неполный курс'}) RETURN c"
+            ).single()["c"])
+
+        assert client.post("/courses/new", data={"title": "Неполный курс"}).status_code == 303
+        course = find()
+        try:
+            assert set(course) == {"title", "id"}
+            url = f"/courses/{course['id']}"
+            assert "Не указано" in html(client.get(url))
+            assert "Не указана" in html(client.get("/courses"))
+            edit = url + "/edit"
+            filled = {"title": course["title"], "price": "0", "duration": "30",
+                      "difficulty": "2", "description": "Практика", "category": "Графы"}
+            assert client.post(edit, data=filled).status_code == 303
+            assert find()["price"] == 0
+            assert client.post(edit, data={"title": course["title"]}).status_code == 303
+            assert find() == course
+        finally:
+            client.post(f"/courses/{course['id']}/delete")
+
+
+def test_missing_values_filter_and_sort_in_neo4j(client, driver):
+    blank, zero, expensive, later = [str(UUID(int=n)) for n in range(20, 24)]
+    with driver.session(database=DATABASE) as session:
+        session.run(
+            "UNWIND $rows AS row CREATE (c:Course) SET c = row",
+            rows=[
+                {"id": blank, "title": "Новый 1"},
+                {"id": zero, "title": "Новый 2", "price": 0, "category": "Веб"},
+                {"id": expensive, "title": "Новый 3", "price": 7, "category": "Веб"},
+                {"id": later, "title": "Новый 4", "price": 100},
+            ],
+        ).consume()
+        try:
+            def rows(**query):
+                return row_ids(client.get("/courses", query_string={"title": "Новый", **query}))
+
+            assert rows(price_max=0) == [zero]
+            assert rows(category="веб") == [zero, expensive]
+            assert rows(sort="price:asc") == [zero, expensive, later, blank]
+            assert rows(sort="price:desc") == [later, expensive, zero, blank]
+            assert rows(sort=["category:desc", "price:desc"]) == [expensive, zero, later, blank]
+            assert rows(sort=["category:asc", "price:asc"]) == [zero, expensive, later, blank]
+        finally:
+            session.run(
+                "MATCH (c:Course) WHERE c.id IN $ids DETACH DELETE c",
+                ids=[blank, zero, expensive, later],
+            ).consume()
 
 
 def test_catalog_state_in_links_and_selected_values(client):

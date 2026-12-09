@@ -24,10 +24,11 @@ def list_courses(session, filters, sorting):
             if parameter in filters:
                 conditions.append(f"c.{field} {operator} ${parameter}")
 
-    order = [
-        f"{SORT_EXPRESSIONS[field]} {SORT_DIRECTIONS[direction]}"
-        for field, direction in sorting
-    ]
+    order = []
+    for field, direction in sorting:
+        if field != "title":
+            order.append(f"c.{field} IS NULL ASC")
+        order.append(f"{SORT_EXPRESSIONS[field]} {SORT_DIRECTIONS[direction]}")
     order.append("c.id ASC")
 
     query = "MATCH (c:Course)"

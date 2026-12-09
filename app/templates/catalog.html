@@ -110,10 +110,10 @@
                     {% for course in courses %}
                     <tr role="row">
                         <td role="cell" class="course-title"><a href="{{ catalog_url('pages.course_detail', course_id=course.id) }}">{{ course.title }}</a></td>
-                        <td role="cell" class="course-category"><span class="category-pill">{{ course.category }}</span></td>
-                        <td role="cell" class="course-number"><span class="cell-label" aria-hidden="true">Время</span>{{ '{:,}'.format(course.duration) | replace(',', ' ') }} ч</td>
-                        <td role="cell" class="course-number"><span class="cell-label" aria-hidden="true">Сложность</span>{{ course.difficulty }} / 5</td>
-                        <td role="cell" class="course-number"><span class="cell-label" aria-hidden="true">Цена</span>{{ '{:,}'.format(course.price) | replace(',', ' ') }} ₽</td>
+                        <td role="cell" class="course-category"><span class="category-pill">{{ course.get('category') or 'Не указана' }}</span></td>
+                        <td role="cell" class="course-number"><span class="cell-label" aria-hidden="true">Время</span>{% if course.get('duration') is not none %}{{ '{:,}'.format(course.duration) | replace(',', ' ') }} ч{% else %}Не указано{% endif %}</td>
+                        <td role="cell" class="course-number"><span class="cell-label" aria-hidden="true">Сложность</span>{% if course.get('difficulty') is not none %}{{ course.difficulty }} / 5{% else %}Не указана{% endif %}</td>
+                        <td role="cell" class="course-number"><span class="cell-label" aria-hidden="true">Цена</span>{% if course.get('price') is not none %}{{ '{:,}'.format(course.price) | replace(',', ' ') }} ₽{% else %}Не указана{% endif %}</td>
                         <td role="cell" class="course-actions">
                             <a class="btn btn-outline-secondary btn-sm" href="{{ catalog_url('pages.course_form', course_id=course.id) }}">Редактировать</a>
                             <a class="btn btn-outline-danger btn-sm" href="{{ catalog_url('pages.course_delete', course_id=course.id) }}">Удалить</a>

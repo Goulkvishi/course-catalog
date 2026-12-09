@@ -39,12 +39,14 @@ def validate_course(form):
         value = form.get(field, "").strip()
         if value:
             properties[field] = value
-        else:
+        elif field == "title":
             errors[field] = "Заполните это поле."
+        else:
+            properties[field] = None
     for field in NUMBER_FIELDS:
         raw = form.get(field, "").strip()
         if not raw:
-            errors[field] = "Заполните это поле."
+            properties[field] = None
             continue
         try:
             properties[field] = parse_integer(raw, field)

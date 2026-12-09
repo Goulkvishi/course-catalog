@@ -2,13 +2,13 @@
 {% block title %}{{ 'Удаление курса' if confirm_delete else course.title }} · Учебные курсы{% endblock %}
 {% macro course_link(item) -%}
 <a href="{{ catalog_url('pages.course_detail', course_id=item.id) }}"
-   title="{{ item.category }} · {{ item.id }}">{{ item.title }}</a>
+   title="{{ item.get('category') or 'Категория не указана' }} · {{ item.id }}">{{ item.title }}</a>
 {%- endmacro %}
 {% macro course_options(selected) %}
     <option value="">Выберите курс</option>
     {% for item in choices %}
     <option value="{{ item.id }}"{% if item.id == selected %} selected{% endif %}>
-        {{ item.title }} – {{ item.category }} ({{ item.id }})
+        {{ item.title }} – {{ item.get('category') or 'Категория не указана' }} ({{ item.id }})
     </option>
     {% endfor %}
 {% endmacro %}
@@ -38,7 +38,7 @@
             <h3 class="depth-heading panel-count">{{ depth_label(depth) }} <span aria-label="Количество курсов: {{ items | length }}">{{ items | length }}</span></h3>
             <ul class="related-list">
                 {% for item in items %}
-                <li>{{ course_link(item) }}<span class="related-category">{{ item.category }}</span></li>
+                <li>{{ course_link(item) }}<span class="related-category">{{ item.get('category') or 'Категория не указана' }}</span></li>
                 {% endfor %}
             </ul>
         </div>
@@ -77,11 +77,11 @@
         {% if items | length > 8 %}tabindex="0" aria-label="{{ title }}"{% endif %}>
         {% for item in items %}
         <li>
-            <div>{{ course_link(item) }}<span class="related-category">{{ item.category }}</span></div>
+            <div>{{ course_link(item) }}<span class="related-category">{{ item.get('category') or 'Категория не указана' }}</span></div>
             <form method="post"
                   action="{{ catalog_url('pages.requirement_delete', course_id=course.id, section=section, related_id=item.id) }}">
                 <button class="btn btn-sm btn-outline-danger" type="submit"
-                        aria-label="Удалить связь с курсом {{ item.title }}, {{ item.category }}">Удалить связь</button>
+                        aria-label="Удалить связь с курсом {{ item.title }}, {{ item.get('category') or 'Категория не указана' }}">Удалить связь</button>
             </form>
         </li>
         {% endfor %}
@@ -97,7 +97,7 @@
 <div class="page-heading"><h1>Удаление курса</h1></div>
 <div class="panel panel-pad narrow-panel">
     <h2 class="panel-title">{{ course.title }}</h2>
-    <p class="mb-2"><span class="category-pill">{{ course.category }}</span></p>
+    <p class="mb-2"><span class="category-pill">{{ course.get('category') or 'Категория не указана' }}</span></p>
     <p class="course-id">{{ course.id }}</p>
     <p class="feedback feedback-error">Курс будет удалён из каталога вместе со всеми его связями.</p>
     <form class="button-row" method="post" action="{{ catalog_url('pages.course_delete', course_id=course.id) }}">
@@ -108,7 +108,7 @@
 {% else %}
 <div class="page-heading">
     <div>
-        <span class="category-pill mb-2">{{ course.category }}</span>
+        <span class="category-pill mb-2">{{ course.get('category') or 'Категория не указана' }}</span>
         <h1>{{ course.title }}</h1>
     </div>
     <div class="button-row">
@@ -119,13 +119,13 @@
 <section class="panel panel-pad course-overview" aria-labelledby="course-overview-title">
     <div>
         <h2 class="panel-title" id="course-overview-title">Описание</h2>
-        <p class="course-description">{{ course.description }}</p>
+        <p class="course-description">{{ course.get('description') or 'Не указано' }}</p>
         <p class="course-id mb-0">Идентификатор курса <code>{{ course.id }}</code></p>
     </div>
     <dl class="course-metrics">
-        <div><dt>Длительность</dt><dd>{{ '{:,}'.format(course.duration) | replace(',', ' ') }} ч</dd></div>
-        <div><dt>Сложность</dt><dd>{{ course.difficulty }} / 5</dd></div>
-        <div><dt>Цена</dt><dd>{{ '{:,}'.format(course.price) | replace(',', ' ') }} ₽</dd></div>
+        <div><dt>Длительность</dt><dd>{% if course.get('duration') is not none %}{{ '{:,}'.format(course.duration) | replace(',', ' ') }} ч{% else %}Не указана{% endif %}</dd></div>
+        <div><dt>Сложность</dt><dd>{% if course.get('difficulty') is not none %}{{ course.difficulty }} / 5{% else %}Не указана{% endif %}</dd></div>
+        <div><dt>Цена</dt><dd>{% if course.get('price') is not none %}{{ '{:,}'.format(course.price) | replace(',', ' ') }} ₽{% else %}Не указана{% endif %}</dd></div>
     </dl>
 </section>
 <nav class="section-nav" aria-label="Зависимости курса">

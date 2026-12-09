@@ -3,13 +3,13 @@
 {% macro form_field(field, label, rows=0, numeric=false) %}
     {% set invalid = field in errors %}
     <div class="form-field{% if rows %} form-field-wide{% endif %}">
-        <label class="form-label" for="{{ field }}">{{ label }}</label>
+        <label class="form-label" for="{{ field }}">{{ label }}{% if field == 'title' %} (обязательное){% endif %}</label>
         {% set field_class = 'form-control is-invalid' if invalid else 'form-control' %}
         {% if rows %}
-        <textarea id="{{ field }}" name="{{ field }}" rows="{{ rows }}" required class="{{ field_class }}"
+        <textarea id="{{ field }}" name="{{ field }}" rows="{{ rows }}" class="{{ field_class }}"
                   {% if invalid %}aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}>{{ values.get(field, '') }}</textarea>
         {% else %}
-        <input id="{{ field }}" name="{{ field }}" required class="{{ field_class }}"
+        <input id="{{ field }}" name="{{ field }}"{% if field == 'title' %} required{% endif %} class="{{ field_class }}"
                {% if numeric %}inputmode="numeric"{% endif %} value="{{ values.get(field, '') }}"
                {% if invalid %}aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}>
         {% endif %}
