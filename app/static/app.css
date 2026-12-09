@@ -430,6 +430,8 @@ details[open] > summary::after { transform: rotate(225deg); margin-bottom: -.2re
     padding-right: .45rem;
 }
 .graph-hint { color: var(--muted); font-size: .86rem; }
+.relation-kind { display: block; color: var(--muted); font-size: .8rem; }
+.relation-alternative { color: #854d0e; font-weight: 600; }
 .chain-results { margin: 0; padding-left: 1.55rem; }
 .chain-results li { padding: .52rem .42rem; border-top: 1px solid var(--line); }
 .chain-results li::marker {

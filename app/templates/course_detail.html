@@ -31,6 +31,7 @@
 <section id="{{ section }}" class="panel panel-pad" aria-labelledby="{{ section }}-title">
     <h2 class="panel-title" id="{{ section }}-title">{{ title }}</h2>
     <p class="graph-hint">Курсы сгруппированы по кратчайшей цепочке зависимостей</p>
+    <p class="graph-hint">Учитываются обязательные и альтернативные связи.</p>
     {% if groups %}
     <div class="depth-groups list-scroll" tabindex="0" role="region" aria-label="{{ title }}">
         {% for depth, items in groups %}
@@ -67,6 +68,14 @@
                 {{ course_options(selected_relation if relation_section == section else '') }}
             </select>
         </div>
+        <div>
+            <label class="form-label" for="{{ field }}-kind">Тип связи</label>
+            <select class="form-select" id="{{ field }}-kind" name="kind">
+                {% for value, name in requirement_kinds.items() %}
+                <option value="{{ value }}"{% if relation_section == section and requirement_kind == value %} selected{% endif %}>{{ name }}</option>
+                {% endfor %}
+            </select>
+        </div>
         <button class="btn btn-primary" type="submit">Добавить {{ label | lower }}</button>
     </form>
     {% else %}
@@ -77,7 +86,12 @@
         {% if items | length > 8 %}tabindex="0" aria-label="{{ title }}"{% endif %}>
         {% for item in items %}
         <li>
-            <div>{{ course_link(item) }}<span class="related-category">{{ item.get('category') or 'Категория не указана' }}</span></div>
+            <div>
+                {{ course_link(item) }}<span class="related-category">{{ item.get('category') or 'Категория не указана' }}</span>
+                <span class="relation-kind{% if item.kind == 'alternative' %} relation-alternative{% endif %}">
+                    {{ requirement_kinds[item.kind] }}{% if item.groups %} · группы {{ item.groups | join(', ') }}{% endif %}
+                </span>
+            </div>
             <form method="post"
                   action="{{ catalog_url('pages.requirement_delete', course_id=course.id, section=section, related_id=item.id) }}">
                 <button class="btn btn-sm btn-outline-danger" type="submit"
@@ -121,6 +135,9 @@
         <h2 class="panel-title" id="course-overview-title">Описание</h2>
         <p class="course-description">{{ course.get('description') or 'Не указано' }}</p>
         <p class="course-id mb-0">Идентификатор курса <code>{{ course.id }}</code></p>
+        {% if course.source_code %}
+        <p class="course-id mb-0">{{ course.source_code }} · {{ course.source_institution }} · {{ course.source_edition }}</p>
+        {% endif %}
     </div>
     <dl class="course-metrics">
         <div><dt>Длительность</dt><dd>{% if course.get('duration') is not none %}{{ '{:,}'.format(course.duration) | replace(',', ' ') }} ч{% else %}Не указана{% endif %}</dd></div>
@@ -128,6 +145,26 @@
         <div><dt>Цена</dt><dd>{% if course.get('price') is not none %}{{ '{:,}'.format(course.price) | replace(',', ' ') }} ₽{% else %}Не указана{% endif %}</dd></div>
     </dl>
 </section>
+{% if course.source_prerequisites or course.source_corequisites or course.source_conditions or course.source_prerequisite_logic %}
+<section class="panel panel-pad mt-3" aria-labelledby="source-requirements-title">
+    <h2 class="panel-title" id="source-requirements-title">Условия из каталога университета</h2>
+    <p class="graph-hint">Сведения из источника. Изменения связей в приложении здесь не отражаются.</p>
+    {% if course.source_prerequisites %}<p class="course-description">{{ course.source_prerequisites }}</p>{% endif %}
+    {% if course.source_corequisites %}<p class="course-description"><strong>Совместное прохождение</strong> {{ course.source_corequisites }}</p>{% endif %}
+    {% if course.source_conditions %}<p class="course-description"><strong>Другие условия</strong> {{ course.source_conditions }}</p>{% endif %}
+    {% if source_groups %}
+    <details>
+        <summary>Группы требований из датасета</summary>
+        <p class="graph-hint">Группы объединяются через «И», варианты внутри группы – через «ИЛИ».</p>
+        <ul class="mb-0">
+            {% for group, items in source_groups %}
+            <li>Группа {{ group }} · {{ items | join(' или ') }}</li>
+            {% endfor %}
+        </ul>
+    </details>
+    {% endif %}
+</section>
+{% endif %}
 <nav class="section-nav" aria-label="Зависимости курса">
     <a href="#requirements">Прямые предварительные</a>
     <a href="#prerequisites">Все предварительные</a>
@@ -148,6 +185,7 @@
     <section id="paths" class="panel panel-pad" aria-labelledby="paths-title">
         <h2 class="panel-title" id="paths-title">Цепочки зависимостей</h2>
         <p class="graph-hint">Порядок изучения: предварительный курс → последующий курс</p>
+        <p class="graph-hint">Цепочки показывают отдельные пути в графе. Другие требования курса могут находиться вне найденного пути.</p>
         {% if choices %}
         <form method="get" class="graph-form"
               action="{{ url_for('pages.course_detail', course_id=course.id, _anchor='paths') }}">
@@ -185,7 +223,13 @@
                 <div class="chain">
                     {% for item in path.courses %}
                     <span class="chain-step">
-                        {% if not loop.first %}<span class="chain-arrow" aria-hidden="true"> → </span>{% endif %}
+                        {% if not loop.first %}
+                        {% set kind = path.kinds[loop.index0 - 1] %}
+                        <span class="chain-arrow{% if kind == 'alternative' %} relation-alternative{% endif %}" title="{{ requirement_kinds[kind] }}">
+                            {% if kind == 'alternative' %}<small>Альт.</small>{% endif %} →
+                            <span class="visually-hidden">{{ requirement_kinds[kind] }}</span>
+                        </span>
+                        {% endif %}
                         <span class="chain-course{% if item.id == course.id %} chain-current{% endif %}">
                             {{ course_link(item) }}
                             {% if item.id == selected_target %}<span class="chain-caption">Выбранный курс</span>{% endif %}

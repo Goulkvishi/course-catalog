@@ -19,7 +19,8 @@ def populate(tx, courses, dependencies):
         UNWIND $dependencies AS dependency
         MATCH (c:Course {id: dependency.course_id})
         MATCH (p:Course {id: dependency.prerequisite_id})
-        MERGE (c)-[:REQUIRES]->(p)
+        MERGE (c)-[r:REQUIRES]->(p)
+        SET r.kind = 'mandatory'
         """,
         dependencies=dependencies,
     ).consume().counters.relationships_created

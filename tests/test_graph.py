@@ -243,7 +243,7 @@ def test_path_sequences_and_direction(client, source, target, expected):
     assert "Порядок изучения: предварительный курс → последующий курс" in markup
     assert "REQUIRES" not in markup
     if expected:
-        assert " → " in markup
+        assert 'class="chain-arrow' in markup
         assert "Есть дополнительные результаты" not in markup
         assert links("".join(re.findall(
             r'<span class="chain-course chain-current">(.*?)</span>',
@@ -360,6 +360,37 @@ def test_delete_cannot_remove_an_incoming_or_indirect_dependency(client, driver)
         assert response.status_code == 404
         assert "Прямая зависимость не найдена" in section(response, "requirements")
     assert graph_snapshot(driver) == before
+
+
+def test_dependency_kinds_follow_path_order_and_both_types_prevent_cycles(client, driver):
+    assert "Обязательная" in section(client.get(detail("start")), "requirements")
+    response = client.post(requirements("left"), data={
+        "prerequisite_id": IDS["isolated"], "kind": "alternative",
+    })
+    assert response.status_code == 303
+    with driver.session(database=DATABASE) as session:
+        assert session.run("""
+            MATCH (:Course {id: $left})-[r:REQUIRES]->(:Course {id: $other})
+            RETURN r.kind AS kind
+            """, left=IDS["left"], other=IDS["isolated"]).single()["kind"] == "alternative"
+    assert "Альтернативная" in section(client.get(detail("left")), "requirements")
+    assert "Альтернативная" in section(client.get(detail("isolated")), "successors")
+    for source, target in (("start", "isolated"), ("isolated", "start")):
+        response = client.get(detail(source), query_string={"target_id": IDS[target]})
+        markup = section(response, "paths")
+        assert path_sequences(response) == [[detail(n) for n in ("isolated", "left", "start")]]
+        assert re.findall(r'chain-arrow[^"]*" title="([^"]+)"', markup) == [
+            "Альтернативная", "Обязательная",
+        ]
+    for kind in ("mandatory", "alternative"):
+        response = client.post(requirements("isolated"), data={
+            "prerequisite_id": IDS["start"], "kind": kind,
+        })
+        assert response.status_code == 409
+        assert "создаст цикл" in html(response)
+    assert client.post(requirements("start"), data={
+        "prerequisite_id": IDS["isolated"], "kind": "invalid",
+    }).status_code == 400
 
 
 def test_delete_successor_cannot_remove_an_outgoing_or_indirect_dependency(client, driver):

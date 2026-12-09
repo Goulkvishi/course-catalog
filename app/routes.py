@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from itertools import groupby
+import json
 from uuid import UUID
 
 from flask import (
@@ -42,6 +43,8 @@ REQUIREMENT_ERRORS = {
     "duplicate": ("Такая прямая зависимость уже существует.", 409),
     "cycle": ("Добавление этой зависимости создаст цикл.", 409),
 }
+REQUIREMENT_KINDS = {"mandatory": "Обязательная", "alternative": "Альтернативная"}
+GRAPH_TIMEOUT_MESSAGE = "Запрос к графу занял слишком много времени. Результат не получен."
 
 
 @pages.get("/")
@@ -95,7 +98,12 @@ def course_session(access_mode=READ_ACCESS):
         ) as session:
             yield session
     # При исчезновении имени сервиса из Docker DNS возможен ValueError.
-    except (DriverError, Neo4jError, ValueError):
+    except Neo4jError as error:
+        if "TimedOut" in (error.code or ""):
+            abort(503, description=GRAPH_TIMEOUT_MESSAGE)
+        current_app.logger.warning("Не удалось выполнить операцию в Neo4j.")
+        abort(503)
+    except (DriverError, ValueError):
         current_app.logger.warning("Не удалось выполнить операцию в Neo4j.")
         abort(503)
 
@@ -149,12 +157,27 @@ def group_by_depth(courses):
     ]
 
 
+def describe_source_groups(course):
+    logic = json.loads(course.get("source_prerequisite_logic", "[]"))
+    timing_labels = {"before": "", "concurrent": "совместно",
+                     "before_or_concurrent": "до или совместно"}
+    return [
+        (group["index"], [
+            " ".join(filter(None, (item["code"], timing_labels.get(item["timing"]),
+                                   item.get("min_grade"))))
+            for item in group["options"]
+        ])
+        for group in logic
+    ]
+
+
 def render_course_detail(
     course_id,
     *,
     target_value=None,
     relation_section=None,
     related_id=None,
+    requirement_kind="mandatory",
     requirement_error=None,
     status=200,
 ):
@@ -191,6 +214,9 @@ def render_course_detail(
         choices=choices,
         relation_section=relation_section,
         selected_relation=str(related_id) if related_id else "",
+        requirement_kind=requirement_kind,
+        requirement_kinds=REQUIREMENT_KINDS,
+        source_groups=describe_source_groups(course),
         selected_target=str(target_id) if target_id else "",
         requirement_error=requirement_error,
         path_error=path_error,
@@ -212,18 +238,26 @@ def requirement_add(course_id, section):
     field = "successor_id" if incoming else "prerequisite_id"
     label = "последующий курс" if incoming else "предварительный курс"
     related_id = selected_course_id(request.form.get(field, ""))
+    kind = request.form.get("kind", "mandatory")
     if related_id is None:
         return render_course_detail(
             course_id,
             relation_section=section,
+            requirement_kind=kind,
             requirement_error=f"Выберите {label} из списка.",
             status=400,
+        )
+    if kind not in REQUIREMENT_KINDS:
+        return render_course_detail(
+            course_id, relation_section=section, related_id=related_id,
+            requirement_error="Выберите допустимый тип связи.", status=400,
         )
 
     with course_session(WRITE_ACCESS) as session:
         result = session.execute_write(
             graph.add_requirement,
             *requirement_endpoints(section, course_id, related_id),
+            kind,
         )
     if result == "added":
         flash("Зависимость добавлена.", section)
@@ -239,6 +273,7 @@ def requirement_add(course_id, section):
         course_id,
         relation_section=section,
         related_id=related_id,
+        requirement_kind=kind,
         requirement_error=message,
         status=status,
     )
@@ -324,9 +359,10 @@ def not_found(_error):
 
 
 @pages.errorhandler(503)
-def database_unavailable(_error):
+def database_unavailable(error):
     if request.endpoint == "pages.home":
         return render_template("index.html", total=None), 503
-    return render_template(
-        "error.html", message="База данных недоступна. Повторите попытку позже."
-    ), 503
+    message = error.description if error.description == GRAPH_TIMEOUT_MESSAGE else (
+        "База данных недоступна. Повторите попытку позже."
+    )
+    return render_template("error.html", message=message), 503
