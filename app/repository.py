@@ -9,6 +9,7 @@ SORT_EXPRESSIONS = {
     "difficulty": "c.difficulty",
     "price": "c.price",
 }
+SUGGESTION_PAGE_SIZE = 20
 
 
 def list_courses(session, filters, sorting):
@@ -43,6 +44,24 @@ def get_course(session, course_id):
         "MATCH (c:Course {id: $id}) RETURN c", id=str(course_id)
     ).single()
     return dict(record["c"]) if record is not None else None
+
+
+def suggest_courses(session, course_id, term, page):
+    rows = session.run(
+        """
+        MATCH (c:Course)
+        WHERE c.id <> $current AND
+              (toLower(c.title) CONTAINS toLower($term) OR
+               toLower(c.category) CONTAINS toLower($term) OR
+               toLower(c.source_code) CONTAINS toLower($term))
+        RETURN c {.id, .title, .category, .source_code, .source_institution, .source_edition} AS course
+        ORDER BY toLower(c.title), c.id
+        SKIP $offset LIMIT $limit
+        """,
+        current=str(course_id), term=term,
+        offset=(page - 1) * SUGGESTION_PAGE_SIZE, limit=SUGGESTION_PAGE_SIZE + 1,
+    )
+    return [record["course"] for record in rows]
 
 
 def create_course(session, properties):

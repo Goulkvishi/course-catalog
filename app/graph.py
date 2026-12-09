@@ -61,19 +61,6 @@ def all_successors(session, course_id):
     )
 
 
-def other_courses(session, course_id):
-    return _course_list(
-        session,
-        """
-        MATCH (course:Course)
-        WHERE course.id <> $id
-        RETURN course {.id, .title, .category} AS course
-        ORDER BY toLower(course.title), course.id
-        """,
-        course_id,
-    )
-
-
 def dependency_paths(session, course_id, selected_id):
     result = session.run(
         Query("""

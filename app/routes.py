@@ -9,6 +9,7 @@ from flask import (
     current_app,
     flash,
     g,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -21,6 +22,7 @@ from . import graph, repository
 from .database import DATABASE, count_courses
 from .validation import (
     DEFAULT_SORT,
+    MAX_INTEGER,
     NUMBER_FIELDS,
     SORT_FIELDS,
     TEXT_FIELDS,
@@ -56,7 +58,9 @@ def home():
 
 @pages.before_request
 def prepare_catalog_state():
-    if request.endpoint == "pages.home" and not request.args:
+    if request.endpoint == "pages.course_suggestions" or (
+        request.endpoint == "pages.home" and not request.args
+    ):
         return
 
     filters, errors = validate_filters(request.args)
@@ -142,6 +146,33 @@ def course_detail(course_id):
     return render_course_detail(course_id, target_value=request.args.get("target_id"))
 
 
+@pages.app_template_global()
+def course_label(course):
+    details = [
+        course.get("category") or "Категория не указана",
+        course.get("source_code"), course.get("source_institution"),
+        course.get("source_edition"), course["id"],
+    ]
+    return course["title"] + " · " + " · ".join(filter(None, details))
+
+
+@pages.get("/courses/<uuid:course_id>/suggestions")
+def course_suggestions(course_id):
+    size = repository.SUGGESTION_PAGE_SIZE
+    page = request.args.get("page", 1, type=int)
+    if ("page" in request.args and request.args["page"] != str(page)
+            or not 1 <= page <= MAX_INTEGER // size):
+        return jsonify(error="Недопустимый номер страницы."), 400
+    with course_session() as session:
+        rows = repository.suggest_courses(
+            session, course_id, request.args.get("q", "").strip(), page
+        )
+    return jsonify(
+        results=[{"id": row["id"], "label": course_label(row)} for row in rows[:size]],
+        next_page=page + 1 if len(rows) > size else None,
+    )
+
+
 def selected_course_id(value):
     try:
         return UUID(value)
@@ -182,6 +213,7 @@ def render_course_detail(
     status=200,
 ):
     target_id = None
+    selected_target = None
     path_error = None
     paths = []
     with course_session() as session:
@@ -192,14 +224,14 @@ def render_course_detail(
         prerequisites = graph.all_requirements(session, course_id)
         direct_successors = graph.direct_successors(session, course_id)
         successors = graph.all_successors(session, course_id)
-        choices = graph.other_courses(session, course_id)
+        selected_relation = repository.get_course(session, related_id) if related_id else None
         if target_value is not None:
             target_id = selected_course_id(target_value)
             if target_id is None:
                 path_error, status = "Выберите курс из списка.", 400
             elif target_id == course_id:
                 path_error, status = "Выберите курс, отличный от исходного.", 400
-            elif repository.get_course(session, target_id) is None:
+            elif (selected_target := repository.get_course(session, target_id)) is None:
                 path_error, status = "Выбранный курс не найден.", 404
             else:
                 paths = graph.dependency_paths(session, course_id, target_id)
@@ -211,13 +243,12 @@ def render_course_detail(
         prerequisites=group_by_depth(prerequisites),
         direct_successors=direct_successors,
         successors=group_by_depth(successors),
-        choices=choices,
         relation_section=relation_section,
-        selected_relation=str(related_id) if related_id else "",
+        selected_relation=selected_relation,
         requirement_kind=requirement_kind,
         requirement_kinds=REQUIREMENT_KINDS,
         source_groups=describe_source_groups(course),
-        selected_target=str(target_id) if target_id else "",
+        selected_target=selected_target,
         requirement_error=requirement_error,
         path_error=path_error,
         paths=paths[: graph.PATH_DISPLAY_LIMIT],

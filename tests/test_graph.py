@@ -174,9 +174,9 @@ def test_direct_transitive_and_reverse_lists(client):
         assert not links(section(isolated, name))
     for name in ("requirements", "successors", "paths"):
         markup = section(start, name)
-        assert f'<option value="{IDS["start"]}"' not in markup
-        assert f"Алгоритмы – Программирование ({IDS['left']})" in markup
-        assert f"алгоритмы – Анализ данных ({IDS['right']})" in markup
+        assert 'role="combobox"' in markup
+        assert IDS["left"] not in markup or name == "requirements"
+        assert "<option" not in markup or name != "paths"
 
 
 @pytest.mark.parametrize(("opened", "section_id", "expected"), [
@@ -424,15 +424,58 @@ def test_search_form_and_path_links_keep_catalog_parameters(client):
     initial = client.get(detail("start"), query_string=CATALOG_QUERY)
     search_form = section(initial, "paths")
     hidden = re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', search_form)
+    hidden = [(name, value) for name, value in hidden if name != "target_id"]
     assert query_values("?" + urlencode(hidden)) == query_values("?" + urlencode(CATALOG_QUERY))
     response = client.get(
         detail("start"), query_string=hidden + [("target_id", IDS["foundation"])]
     )
     assert response.status_code == 200
-    assert f'<option value="{IDS["foundation"]}" selected>' in section(response, "paths")
+    assert f'name="target_id" value="{IDS["foundation"]}"' in section(response, "paths")
     path_links = links(section(response, "paths"))
     assert path_links
     back = next(url for url in links(html(response)) if urlsplit(url).path == "/courses")
     expected = query_values("?" + urlencode(CATALOG_QUERY))
     for url in [back, *path_links]:
         assert query_values(url) == expected
+
+
+def test_suggestions_use_code_category_stable_pages_and_exclude_current(client, driver):
+    endpoint = detail("start") + "/suggestions"
+    with driver.session(database=DATABASE) as session:
+        session.run("""
+            MATCH (c:Course {id: $isolated})
+            SET c.source_code = 'CS-X1', c.source_institution = 'Example University',
+                c.source_edition = '2025-26'
+            CREATE (:Course {id: $extra, title: 'Статистика'})
+            """, isolated=IDS["isolated"], extra=IDS["missing"]).consume()
+        try:
+            page = client.get(endpoint).json
+            assert len(page["results"]) == 20 and page["next_page"] == 2
+            second = client.get(endpoint, query_string={"page": 2}).json
+            assert len(second["results"]) == 1 and second["next_page"] is None
+            ids = {row["id"] for row in [*page["results"], *second["results"]]}
+            assert len(ids) == 21 and IDS["start"] not in ids
+            found = client.get(endpoint, query_string={"q": "АЛГОРИТМЫ"}).json
+            assert [r["id"] for r in found["results"]] == [IDS["left"], IDS["right"]]
+            assert "Программирование" in found["results"][0]["label"]
+            assert "Анализ данных" in found["results"][1]["label"]
+            for term in ("cs-x1", "МАТЕМАТИКА"):
+                result, = client.get(endpoint, query_string={"q": term}).json["results"]
+                assert result["id"] == IDS["isolated"]
+                assert "CS-X1 · Example University · 2025-26" in result["label"]
+            assert client.get(endpoint, query_string={"q": "nothing"}).json["results"] == []
+            assert client.get(endpoint, query_string={"page": "-1"}).status_code == 400
+            assert client.get(endpoint, query_string={"page": "x"}).status_code == 400
+        finally:
+            session.run("MATCH (c:Course {id: $id}) DELETE c", id=IDS["missing"]).consume()
+
+
+def test_picker_preserves_selection_on_relationship_error(client):
+    response = client.post(requirements("left"), data={
+        "prerequisite_id": IDS["start"], "kind": "alternative",
+    })
+    assert response.status_code == 409
+    markup = section(response, "requirements")
+    assert f'name="prerequisite_id" value="{IDS["start"]}"' in markup
+    assert "Практикум · Программирование" in markup
+    assert '<option value="alternative" selected>' in markup
