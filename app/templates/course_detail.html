@@ -3,7 +3,7 @@
 {% block scripts %}{% if not confirm_delete %}<script src="{{ url_for('static', filename='course-picker.js') }}" defer></script>{% endif %}{% endblock %}
 {% macro course_link(item) -%}
 <a href="{{ catalog_url('pages.course_detail', course_id=item.id) }}"
-   title="{{ item.get('category') or 'Категория не указана' }} · {{ item.id }}">{{ item.title }}</a>
+   title="{{ item.get('category') or 'Категория не указана' }} · {{ item.id }}">{{ item.title }}{% if item.source_code %} <span class="course-id">({{ item.source_code }})</span>{% endif %}</a>
 {%- endmacro %}
 {% macro course_picker(field, label, selected=none) %}
 <div class="course-picker" data-course-picker="{{ url_for('pages.course_suggestions', course_id=course.id) }}">
@@ -67,7 +67,7 @@
     {% if relation_section == section and requirement_error %}
     <p class="feedback feedback-error" role="alert">{{ requirement_error }}</p>
     {% endif %}
-    <form class="graph-form" method="post"
+    <form class="graph-form relation-form" method="post"
           action="{{ catalog_url('pages.requirement_add', course_id=course.id, section=section) }}">
         {{ course_picker(field, label, selected_relation if relation_section == section else none) }}
         <div>

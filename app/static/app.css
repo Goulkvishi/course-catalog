@@ -433,6 +433,10 @@ details[open] > summary::after { transform: rotate(225deg); margin-bottom: -.2re
 .relation-kind { display: block; color: var(--muted); font-size: .8rem; }
 .relation-alternative { color: #854d0e; font-weight: 600; }
 .course-picker { min-width: 0; }
+.course-picker [hidden] { display: none; }
+.relation-form > button { grid-column: 1 / -1; justify-self: start; }
+.catalog-result-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.catalog-result-bar > nav { margin-bottom: .6rem; }
 .picker-results { max-height: 15rem; overflow: auto; overflow-wrap: anywhere; }
 .picker-results [role="option"] { cursor: pointer; }
 .picker-results [aria-selected="true"] { background: var(--canvas); outline: 2px solid currentColor; outline-offset: -2px; }

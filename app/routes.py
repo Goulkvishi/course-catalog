@@ -79,9 +79,14 @@ def prepare_catalog_state():
     g.catalog_filters = filters
     g.catalog_sorting = sorting or DEFAULT_SORT
     g.sort_values = sort_values or ["title:asc"]
+    g.catalog_page = requested_page(repository.CATALOG_PAGE_SIZE)
+    if g.catalog_page is None:
+        errors["page"] = "Недопустимый номер страницы."
 
     if not errors:
         g.catalog_query = {**g.catalog_filter_query, **g.catalog_sort_query}
+        if g.catalog_page > 1:
+            g.catalog_query["page"] = g.catalog_page
     elif request.endpoint not in ("pages.catalog", "pages.home"):
         return render_template(
             "error.html", message="Исправьте параметры фильтрации и сортировки."
@@ -90,7 +95,7 @@ def prepare_catalog_state():
 
 @pages.app_template_global()
 def catalog_url(endpoint="pages.catalog", **values):
-    return url_for(endpoint, **values, **g.get("catalog_query", {}))
+    return url_for(endpoint, **{**g.get("catalog_query", {}), **values})
 
 
 @contextmanager
@@ -123,15 +128,22 @@ def find_course(course_id):
 @pages.get("/courses")
 def catalog():
     courses = []
+    total = last_page = 0
     if not g.catalog_errors:
         with course_session() as session:
-            courses = repository.list_courses(
-                session, g.catalog_filters, g.catalog_sorting
+            courses, total = repository.list_courses(
+                session, g.catalog_filters, g.catalog_sorting, g.catalog_page
             )
+        size = repository.CATALOG_PAGE_SIZE
+        last_page = max(1, (total + size - 1) // size)
+        if g.catalog_page > last_page:
+            return redirect(catalog_url(page=last_page if last_page > 1 else None))
     status = 400 if g.catalog_errors else 200
     return render_template(
         "catalog.html",
         courses=courses,
+        total=total,
+        last_page=last_page,
         errors=g.catalog_errors,
         sort_values=g.sort_values,
         text_fields=TEXT_FIELDS,
@@ -159,9 +171,8 @@ def course_label(course):
 @pages.get("/courses/<uuid:course_id>/suggestions")
 def course_suggestions(course_id):
     size = repository.SUGGESTION_PAGE_SIZE
-    page = request.args.get("page", 1, type=int)
-    if ("page" in request.args and request.args["page"] != str(page)
-            or not 1 <= page <= MAX_INTEGER // size):
+    page = requested_page(size)
+    if page is None:
         return jsonify(error="Недопустимый номер страницы."), 400
     with course_session() as session:
         rows = repository.suggest_courses(
@@ -171,6 +182,14 @@ def course_suggestions(course_id):
         results=[{"id": row["id"], "label": course_label(row)} for row in rows[:size]],
         next_page=page + 1 if len(rows) > size else None,
     )
+
+
+def requested_page(size):
+    raw = request.args.get("page", "1")
+    page = request.args.get("page", 1, type=int)
+    if raw != str(page) or not 1 <= page <= MAX_INTEGER // size:
+        return None
+    return page
 
 
 def selected_course_id(value):

@@ -258,6 +258,24 @@ def test_missing_values_filter_and_sort_in_neo4j(client, driver):
             ).consume()
 
 
+def test_catalog_pages_keep_total_filter_and_order(client, monkeypatch):
+    monkeypatch.setattr("app.repository.CATALOG_PAGE_SIZE", 2)
+    query = {"title": "[ввод].", "sort": ["price:desc", "title:asc"]}
+    first = client.get("/courses", query_string=query)
+    second = client.get("/courses", query_string={**query, "page": 2})
+    assert "Найдено курсов: <strong>3</strong>" in html(first)
+    assert "Страница 2 из 2" in html(second)
+    assert row_ids(first) == [COURSES[2]["id"], COURSES[0]["id"]]
+    assert row_ids(second) == [COURSES[1]["id"]]
+    card = next(url for url in urls(second) if urlsplit(url).path == f"/courses/{COURSES[1]['id']}")
+    assert query_values(card) == {"title": ["[ввод]."], "sort": query["sort"], "page": ["2"]}
+    back = next(url for url in urls(client.get(card)) if urlsplit(url).path == "/courses")
+    assert query_values(back) == query_values(card)
+    assert client.get("/courses?page=0").status_code == 400
+    excessive = client.get("/courses", query_string={**query, "page": 8})
+    assert excessive.status_code == 302 and query_values(excessive.location)["page"] == ["2"]
+
+
 def test_catalog_state_in_links_and_selected_values(client):
     query = [("title", "[ввод]."), ("price_max", "000"),
              ("sort", "price:desc"), ("sort", ""), ("sort", "title:asc")]

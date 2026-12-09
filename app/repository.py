@@ -10,9 +10,10 @@ SORT_EXPRESSIONS = {
     "price": "c.price",
 }
 SUGGESTION_PAGE_SIZE = 20
+CATALOG_PAGE_SIZE = 100
 
 
-def list_courses(session, filters, sorting):
+def list_courses(session, filters, sorting, page):
     # Имена и операторы берутся из кода, значения передаются параметрами.
     conditions = [
         f"toLower(c.{field}) CONTAINS toLower(${field})"
@@ -35,8 +36,13 @@ def list_courses(session, filters, sorting):
     query = "MATCH (c:Course)"
     if conditions:
         query += "\nWHERE " + " AND ".join(conditions)
-    query += "\nRETURN c\nORDER BY " + ", ".join(order)
-    return [dict(record["c"]) for record in session.run(query, filters)]
+    total = session.run(query + "\nRETURN count(c) AS total", filters).single(strict=True)["total"]
+    query += """
+    RETURN c {.id, .title, .category, .duration, .difficulty, .price,
+              .source_code, .source_institution, .source_edition} AS course
+    ORDER BY """ + ", ".join(order) + "\nSKIP $offset LIMIT $limit"
+    parameters = {**filters, "offset": (page - 1) * CATALOG_PAGE_SIZE, "limit": CATALOG_PAGE_SIZE}
+    return [record["course"] for record in session.run(query, parameters)], total
 
 
 def get_course(session, course_id):

@@ -28,7 +28,7 @@ def all_requirements(session, course_id):
         """
         MATCH path = (:Course {id: $id})-[:REQUIRES*1..]->(course:Course)
         WITH course, min(length(path)) AS depth
-        RETURN course {.id, .title, .category, depth: depth} AS course
+        RETURN course {.id, .title, .category, .source_code, depth: depth} AS course
         ORDER BY course.depth, toLower(course.title), course.id
         """,
         course_id,
@@ -54,7 +54,7 @@ def all_successors(session, course_id):
         """
         MATCH path = (:Course {id: $id})<-[:REQUIRES*1..]-(course:Course)
         WITH course, min(length(path)) AS depth
-        RETURN course {.id, .title, .category, depth: depth} AS course
+        RETURN course {.id, .title, .category, .source_code, depth: depth} AS course
         ORDER BY course.depth, toLower(course.title), course.id
         """,
         course_id,
@@ -74,7 +74,7 @@ def dependency_paths(session, course_id, selected_id):
             MATCH path = (selected)-[:REQUIRES*1..]->(current)
             RETURN path
         }
-        RETURN [n IN reverse(nodes(path)) | n {.id, .title, .category}] AS courses,
+        RETURN [n IN reverse(nodes(path)) | n {.id, .title, .category, .source_code}] AS courses,
                [r IN reverse(relationships(path)) | coalesce(r.kind, 'mandatory')] AS kinds,
                length(path) AS hops
         ORDER BY hops, [n IN courses | n.title], [n IN courses | n.id]

@@ -116,7 +116,7 @@ def read_requirements(directory, report):
             report["exclusions"].append({**issue, "reason": "duplicate_requirement"})
             continue
         seen.add(signature)
-        requirements[source][group].append((target, item, {**issue, "group": group}))
+        requirements[source][group].append((target, item, {**issue, "group": group, "option": item}))
     return requirements
 
 
