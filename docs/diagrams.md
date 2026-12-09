@@ -10,9 +10,9 @@ flowchart LR
     subgraph compose["Docker Compose"]
         subgraph web["Сервис web"]
             flask["Flask: маршруты и валидация"]
-            template["Jinja2 и локальные стили"]
+            template["Jinja2, локальные стили и автодополнение"]
             driver["Официальный Python-драйвер"]
-            seed["Ручное наполнение scripts.seed"]
+            seed["CLI: seed, generate, import_dataset"]
             flask --> template
             flask --> driver
             seed --> driver
@@ -22,7 +22,9 @@ flowchart LR
         driver -->|Bolt, Cypher| neo4j
         neo4j -->|данные в /data| volume
     end
-    browser -->|HTTP на loopback| flask
+    files["CSV версии 2 и JSON-отчёт"]
+    browser -->|HTML и JSON на loopback| flask
+    files <-->|локальное подключение для импорта| seed
 ```
 
 Команда наполнения выполняется отдельно, в том же контейнере `web`. Драйвер Flask живёт в процессе приложения, а команда наполнения открывает собственный экземпляр драйвера.
@@ -31,17 +33,20 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    source["Course: Структуры данных на Python"]
-    left["Course: Основы алгоритмов"]
-    right["Course: Объектно-ориентированный Python"]
-    target["Course: Основы Python"]
-    source -->|REQUIRES| left
-    source -->|REQUIRES| right
-    left -->|REQUIRES| target
-    right -->|REQUIRES| target
+    source["Course D: id, title, source_prerequisite_logic"]
+    a["Course A"]
+    b["Course B"]
+    c["Course C"]
+    x["Course X"]
+    y["Course Y"]
+    source -->|"REQUIRES · mandatory · groups [0]"| a
+    source -->|"REQUIRES · alternative · groups [1]"| b
+    source -->|"REQUIRES · alternative · groups [1]"| c
+    source -->|"REQUIRES · alternative · groups [2]"| x
+    source -->|"REQUIRES · alternative · groups [2]"| y
 ```
 
-Каждый узел `Course` содержит `id`, `title`, `description`, `category`, `duration`, `difficulty` и `price`. Связь идёт от последующего курса к предварительному. В примере четыре узла образуют две разные цепочки к общей цели. В интерфейсе стрелки цепочек показывают порядок изучения. [Описание модели](data-model.md).
+Только `id` и `title` обязательны. Здесь `D` требует `A AND (B OR C) AND (X OR Y)`. Стрелки Neo4j идут от последующего курса к предварительному. Карточка показывает цепочки в порядке изучения. [Описание модели](data-model.md).
 
 ## Варианты использования
 
@@ -61,6 +66,8 @@ flowchart LR
         successors(["Добавить или удалить прямой последующий курс"])
         traverse(["Просмотреть полные списки по глубине"])
         chains(["Найти цепочки в обоих направлениях"])
+        lookup(["Найти курс по названию, категории или коду"])
+        original(["Прочитать исходные условия и группы"])
     end
     student --- list
     student --- sort
@@ -74,6 +81,8 @@ flowchart LR
     student --- successors
     student --- traverse
     student --- chains
+    student --- lookup
+    student --- original
 ```
 
 Диаграмма показывает действия одного пользователя. Управление связями и поиск цепочек находятся в карточке курса.

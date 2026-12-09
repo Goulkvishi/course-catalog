@@ -11,7 +11,7 @@ CREATE CONSTRAINT course_id_unique IF NOT EXISTS
 FOR (c:Course) REQUIRE c.id IS UNIQUE
 ```
 
-Запрос запускается при старте Flask и перед ручным наполнением. `IF NOT EXISTS` позволяет повторить инициализацию на существующем томе. Функция `count_courses` используется на странице состояния и внутри транзакции наполнения:
+Запрос запускается при старте Flask и перед ручным наполнением. `IF NOT EXISTS` позволяет повторить инициализацию на существующем томе. Функция `count_courses` используется на странице состояния:
 
 ```cypher
 MATCH (c:Course) RETURN count(c) AS total
@@ -31,14 +31,16 @@ WHERE toLower(c.title) CONTAINS toLower($title)
   AND c.duration >= $duration_min AND c.duration <= $duration_max
   AND c.difficulty >= $difficulty_min AND c.difficulty <= $difficulty_max
   AND c.price >= $price_min AND c.price <= $price_max
-RETURN c
-ORDER BY c.difficulty ASC, c.price DESC, c.id ASC
+RETURN c {.id, .title, .category, .duration, .difficulty, .price,
+          .source_code, .source_institution, .source_edition} AS course
+ORDER BY c.difficulty IS NULL ASC, c.difficulty ASC, c.price IS NULL ASC, c.price DESC, c.id ASC
+SKIP $offset LIMIT $limit
 ```
 
 - `$title`, `$description`, `$category` содержат буквальные подстроки. `toLower` делает поиск регистронезависимым. Числовые параметры передаются целыми, а обе границы включаются.
-- Пропущенный фильтр исключает соответствующее условие. Если активных фильтров нет, `WHERE` отсутствует. Несколько условий соединяются `AND`.
+- Пропущенный фильтр исключает соответствующее условие. Если активных фильтров нет, `WHERE` отсутствует. Несколько условий соединяются `AND`. Активный предикат с отсутствующим свойством не пропускает строку.
 - Возможные выражения сортировки заданы в `SORT_EXPRESSIONS`. Для названия и категории используются `toLower(c.title)` и `toLower(c.category)`, для чисел используются свойства узла. Направление берётся из `SORT_DIRECTIONS`. При равных ключах итоговый порядок задаёт `c.id ASC`. По умолчанию действует `ORDER BY toLower(c.title) ASC, c.id ASC`.
-- Flask получает уже отфильтрованные и упорядоченные строки. Длина выборки используется для счётчика каталога.
+- `IS NULL ASC` применяется перед каждым необязательным ключом. Для счётчика используется отдельный `RETURN count(c) AS total` с тем же `MATCH/WHERE`. В браузер передаётся до 100 отсортированных строк на страницу.
 
 ## CRUD
 
@@ -48,7 +50,7 @@ ORDER BY c.difficulty ASC, c.price DESC, c.id ASC
 MATCH (c:Course {id: $id}) RETURN c
 ```
 
-`create_course` создаёт узел. `$id` генерирует сервер, а `$properties` содержит шесть проверенных свойств курса:
+`create_course` создаёт узел. `$id` генерирует сервер, а `$properties` содержит проверенные редактируемые поля. `null` в карте означает отсутствие свойства, в том числе при очистке поля:
 
 ```cypher
 CREATE (c:Course {id: $id}) SET c += $properties
@@ -73,14 +75,16 @@ MATCH (c:Course {id: $id}) DETACH DELETE c
 [app/graph.py](../app/graph.py), `direct_requirements` и `direct_successors`. `$id` задаёт открытый курс. Прямые предварительные курсы находятся по исходящей связи, прямые последующие – по входящей.
 
 ```cypher
-MATCH (:Course {id: $id})-[:REQUIRES]->(course:Course)
-RETURN DISTINCT course
+MATCH (:Course {id: $id})-[r:REQUIRES]->(c:Course)
+RETURN c {.id, .title, .category, kind: coalesce(r.kind, 'mandatory'),
+          .source_code, .source_institution, .source_edition, groups: r.groups} AS course
 ORDER BY toLower(course.title), course.id
 ```
 
 ```cypher
-MATCH (:Course {id: $id})<-[:REQUIRES]-(course:Course)
-RETURN DISTINCT course
+MATCH (:Course {id: $id})<-[r:REQUIRES]-(c:Course)
+RETURN c {.id, .title, .category, kind: coalesce(r.kind, 'mandatory'),
+          .source_code, .source_institution, .source_edition, groups: r.groups} AS course
 ORDER BY toLower(course.title), course.id
 ```
 
@@ -89,24 +93,28 @@ ORDER BY toLower(course.title), course.id
 ```cypher
 MATCH path = (:Course {id: $id})-[:REQUIRES*1..]->(course:Course)
 WITH course, min(length(path)) AS depth
-RETURN course {.id, .title, .category, depth: depth} AS course
+RETURN course {.id, .title, .category, .source_code, depth: depth} AS course
 ORDER BY course.depth, toLower(course.title), course.id
 ```
 
 ```cypher
 MATCH path = (:Course {id: $id})<-[:REQUIRES*1..]-(course:Course)
 WITH course, min(length(path)) AS depth
-RETURN course {.id, .title, .category, depth: depth} AS course
+RETURN course {.id, .title, .category, .source_code, depth: depth} AS course
 ORDER BY course.depth, toLower(course.title), course.id
 ```
 
-`other_courses` формирует поля выбора предварительного, последующего и выбранного для поиска курса. Возвращаются UUID, название и категория других курсов:
+`repository.suggest_courses` обслуживает три поля выбора. Запрос читает только подходящую страницу. 21-я строка сигнализирует о продолжении, в клиент отправляется не более 20 записей:
 
 ```cypher
-MATCH (course:Course)
-WHERE course.id <> $id
-RETURN course {.id, .title, .category} AS course
-ORDER BY toLower(course.title), course.id
+MATCH (c:Course)
+WHERE c.id <> $current AND
+      (toLower(c.title) CONTAINS toLower($term) OR
+       toLower(c.category) CONTAINS toLower($term) OR
+       toLower(c.source_code) CONTAINS toLower($term))
+RETURN c {.id, .title, .category, .source_code, .source_institution, .source_edition} AS course
+ORDER BY toLower(c.title), c.id
+SKIP $offset LIMIT $limit
 ```
 
 `dependency_paths` ищет направленные пути между открытым курсом `$course_id` и выбранным `$selected_id`. Каждый из запросов в `UNION ALL` идёт только по стрелкам `REQUIRES`. `reverse(nodes(path))` разворачивает найденный путь в порядок изучения. `length(path)` задаёт первичный критерий сортировки. `$limit` равен 51, а дополнительная строка сообщает интерфейсу о продолжении после 50-й цепочки.
@@ -122,7 +130,8 @@ CALL (current, selected) {
     MATCH path = (selected)-[:REQUIRES*1..]->(current)
     RETURN path
 }
-RETURN [n IN reverse(nodes(path)) | n {.id, .title, .category}] AS courses,
+RETURN [n IN reverse(nodes(path)) | n {.id, .title, .category, .source_code}] AS courses,
+       [r IN reverse(relationships(path)) | coalesce(r.kind, 'mandatory')] AS kinds,
        length(path) AS hops
 ORDER BY hops, [n IN courses | n.title], [n IN courses | n.id]
 LIMIT $limit
@@ -146,7 +155,7 @@ END AS status
 
 ```cypher
 MATCH (a:Course {id: $source_id}), (b:Course {id: $prerequisite_id})
-MERGE (a)-[:REQUIRES]->(b)
+CREATE (a)-[:REQUIRES {kind: $kind}]->(b)
 ```
 
 `delete_requirement` находит исходящую прямую связь указанной пары. `DELETE r` сохраняет узлы, а `relationships_deleted` сообщает, удалось ли удалить связь:
@@ -159,7 +168,7 @@ DELETE r
 
 ## Начальное наполнение
 
-[scripts/seed.py](../scripts/seed.py), функция `populate`. В одной транзакции `count_courses` проверяет наличие курсов. При пустой выборке `$courses` передаётся как список словарей свойств, а `$dependencies` – как список пар UUID:
+[scripts/seed.py](../scripts/seed.py), функция `populate`. `MATCH (n) RETURN 1 LIMIT 1` проверяет пустоту базы в той же транзакции. При пустой выборке `$courses` передаётся как список карт свойств, а `$dependencies` хранит пары UUID и свойства рёбер:
 
 ```cypher
 UNWIND $courses AS properties CREATE (c:Course) SET c = properties
@@ -169,7 +178,8 @@ UNWIND $courses AS properties CREATE (c:Course) SET c = properties
 UNWIND $dependencies AS dependency
 MATCH (c:Course {id: dependency.course_id})
 MATCH (p:Course {id: dependency.prerequisite_id})
-MERGE (c)-[:REQUIRES]->(p)
+MERGE (c)-[r:REQUIRES]->(p)
+SET r.kind = coalesce(dependency.kind, 'mandatory'), r.groups = dependency.groups
 ```
 
-`UNWIND` преобразует список параметра в строки. Скрипт сообщает число созданных узлов и связей по счётчикам Neo4j.
+`UNWIND` преобразует список параметра в строки. Батчи по 1000 записей исполняются в общей транзакции. Несовпадение числа записанных и ожидаемых объектов прерывает транзакцию.

@@ -31,6 +31,5 @@ def ensure_schema(driver):
 
 
 def count_courses(query_runner):
-    # Запрос одинаков для сессии Flask и транзакции наполнения.
     result = query_runner.run("MATCH (c:Course) RETURN count(c) AS total")
     return result.single(strict=True)["total"]
