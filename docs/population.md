@@ -43,22 +43,23 @@ docker compose -p catalog-synthetic --env-file .env.synthetic exec -T web python
 
 ## Университетский датасет
 
-Скачайте CSV `courses.csv` и `prereq_edges.csv` из папки `mendeley_dataset` версии 2 и положите в `.local-data/curriculum-v2/`. Для анализа пригодятся README и словарь авторов. [Публикация версии 2](https://data.mendeley.com/datasets/fs2hvkps7z/2)
+Разместите файлы версии 2 в `datasets/curriculum-corpus-v2/` относительно корня репозитория. Подключите исходники для чтения, а отчёты сохраняйте в `.local-data/`. [Список файлов и получение датасета](../datasets/README.md)
 
-В PowerShell из корня проекта выполните:
+Из корня проекта в PowerShell подготовьте пути и выполните dry-run.
 
 ```powershell
-docker compose -p catalog-real --env-file .env.real build web
-$source = (Resolve-Path .local-data/curriculum-v2).Path
-$reports = (Resolve-Path .local-data).Path
+$source = (Resolve-Path -LiteralPath 'datasets/curriculum-corpus-v2').Path
+New-Item -ItemType Directory -Force -Path '.local-data' | Out-Null
+$reports = (Resolve-Path -LiteralPath '.local-data').Path
 $real = @('compose', '-p', 'catalog-real', '--env-file', '.env.real')
+docker @real build web
 docker @real run --rm --no-deps -T -v "${source}:/dataset:ro" -v "${reports}:/reports" web python -m scripts.import_dataset /dataset --limit 1000 --dry-run --report /reports/dry-run.json
 ```
 
 Dry-run полностью разбирает, проверяет и очищает поднабор без подключения к Neo4j. Затем запустите отдельную пустую базу и выполните один из трёх вариантов импорта:
 
 ```powershell
-docker @real up --wait
+docker @real up --build --wait
 docker @real run --rm --no-deps -T -v "${source}:/dataset:ro" -v "${reports}:/reports" web python -m scripts.import_dataset /dataset --limit 1000 --report /reports/limited.json
 docker @real run --rm --no-deps -T -v "${source}:/dataset:ro" -v "${reports}:/reports" web python -m scripts.import_dataset /dataset --institution uaeu --edition 2025_2026 --report /reports/edition.json
 docker @real run --rm --no-deps -T -v "${source}:/dataset:ro" -v "${reports}:/reports" web python -m scripts.import_dataset /dataset --report /reports/full.json
