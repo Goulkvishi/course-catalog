@@ -31,7 +31,7 @@
         {% if match.id not in direct_ids %}<span class="related-category">Нет прямой связи в графе</span>{% endif %}
         {% else %}
         <span>{{ option.code | readable_text }}</span>
-        <span class="related-category">{{ 'Несколько курсов с этим кодом' if option.code in source_courses else 'Курс отсутствует в графе' }}</span>
+        <span class="related-category">{{ 'Несколько курсов с этим кодом' if option.code in source_courses else 'Курс не найден в каталоге' }}</span>
         {% endif %}
         {% if timing_labels[option.timing] %}<span class="related-category">{{ timing_labels[option.timing] }}</span>{% endif %}
         {% if option.min_grade %}<span class="related-category">Минимальная оценка {{ option.min_grade | readable_text }}</span>{% endif %}
@@ -45,6 +45,7 @@
     <div class="input-group">
         <input id="{{ field }}-search" type="search" class="form-control" role="combobox"
                autocomplete="off" aria-autocomplete="list" aria-expanded="false"
+               placeholder="Название, категория, код или UUID"
                aria-controls="{{ field }}-results" required value="{{ course_label(selected) if selected else '' }}">
         <button type="button" class="btn btn-outline-secondary" data-picker-clear hidden>Очистить</button>
     </div>

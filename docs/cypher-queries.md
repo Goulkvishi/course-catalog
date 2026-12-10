@@ -114,14 +114,18 @@ RETURN course {.id, .title, .category, .source_code, depth: depth} AS course
 ORDER BY course.depth, toLower(course.title), course.id
 ```
 
-`repository.suggest_courses` обслуживает три поля выбора. Запрос читает только подходящую страницу. 21-я строка сигнализирует о продолжении, в клиент отправляется не более 20 записей:
+`repository.suggest_courses` обслуживает три поля выбора. `CONTAINS` ищет и полный UUID, и подстроку. Условие `ENDS WITH` распознаёт сокращённый идентификатор с начальным символом `…`, который показывает интерфейс. 21-я строка сигнализирует о продолжении, в клиент отправляется не более 20 записей.
 
 ```cypher
+WITH toLower($term) AS term
 MATCH (c:Course)
 WHERE c.id <> $current AND
-      (toLower(c.title) CONTAINS toLower($term) OR
-       toLower(c.category) CONTAINS toLower($term) OR
-       toLower(c.source_code) CONTAINS toLower($term))
+      (toLower(c.title) CONTAINS term OR
+       toLower(c.category) CONTAINS term OR
+       toLower(c.source_code) CONTAINS term OR
+       toLower(c.id) CONTAINS term OR
+       (term STARTS WITH '…' AND size(term) > 1 AND
+        toLower(c.id) ENDS WITH substring(term, 1)))
 RETURN c {.id, .title, .category, .source_code, .source_institution, .source_edition} AS course
 ORDER BY toLower(c.title), c.id
 SKIP $offset LIMIT $limit

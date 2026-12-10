@@ -70,11 +70,15 @@ def find_source_courses(session, course, codes):
 def suggest_courses(session, course_id, term, page):
     rows = session.run(
         """
+        WITH toLower($term) AS term
         MATCH (c:Course)
         WHERE c.id <> $current AND
-              (toLower(c.title) CONTAINS toLower($term) OR
-               toLower(c.category) CONTAINS toLower($term) OR
-               toLower(c.source_code) CONTAINS toLower($term))
+              (toLower(c.title) CONTAINS term OR
+               toLower(c.category) CONTAINS term OR
+               toLower(c.source_code) CONTAINS term OR
+               toLower(c.id) CONTAINS term OR
+               (term STARTS WITH '…' AND size(term) > 1 AND
+                toLower(c.id) ENDS WITH substring(term, 1)))
         RETURN c {.id, .title, .category, .source_code, .source_institution, .source_edition} AS course
         ORDER BY toLower(c.title), c.id
         SKIP $offset LIMIT $limit

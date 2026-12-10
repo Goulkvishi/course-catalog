@@ -140,7 +140,7 @@ def test_imported_groups_and_source_survive_manual_change(corpus, isolated_drive
                 return requirements_panel(client.get(f"/courses/{by_code[code]['id']}").get_data(as_text=True))
 
             missing = panel("C")
-            assert "Курс отсутствует в графе" in missing and "MISSING" in missing
+            assert "Курс не найден в каталоге" in missing and "MISSING" in missing
             assert "<a " not in missing and "Unrelated edition" not in missing
             assert "Несколько курсов с этим кодом" in panel("E") and "<a " not in panel("E")
             assert "Совместное прохождение" in panel("Q")

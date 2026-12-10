@@ -457,8 +457,13 @@ def test_suggestions_use_code_category_stable_pages_and_exclude_current(client, 
             assert len(page["results"]) == 20 and page["next_page"] == 2
             second = client.get(endpoint, query_string={"page": 2}).json
             assert len(second["results"]) == 1 and second["next_page"] is None
-            ids = {row["id"] for row in [*page["results"], *second["results"]]}
-            assert len(ids) == 21 and IDS["start"] not in ids
+            names = [name for name in TITLES if name != "start"] + ["missing"]
+            names.sort(key=lambda name: (TITLES.get(name, ("Статистика",))[0].lower(), IDS[name]))
+            assert [row["id"] for row in page["results"] + second["results"]] == [
+                IDS[name] for name in names
+            ]
+            for number, expected in ((1, page), (2, second)):
+                assert client.get(endpoint, query_string={"q": "-0000-", "page": number}).json == expected
             found = client.get(endpoint, query_string={"q": "АЛГОРИТМЫ"}).json
             assert [r["id"] for r in found["results"]] == [IDS["left"], IDS["right"]]
             assert "Программирование" in found["results"][0]["label"]
@@ -472,6 +477,29 @@ def test_suggestions_use_code_category_stable_pages_and_exclude_current(client, 
             assert client.get(endpoint, query_string={"page": "x"}).status_code == 400
         finally:
             session.run("MATCH (c:Course {id: $id}) DELETE c", id=IDS["missing"]).consume()
+
+
+def test_suggestions_find_full_fragment_and_displayed_uuid(client, driver):
+    endpoint = detail("start") + "/suggestions"
+    page = client.get(detail("start"))
+    for picker in ("requirements", "successors", "paths"):
+        assert f'data-course-picker="{endpoint}"' in section(page, picker)
+    target = "d2de36bb-9fef-5a08-8e23-cd36feab4793"
+    with driver.session(database=DATABASE) as session:
+        session.run("CREATE (:Course {id: $id, title: 'История технологий'})", id=target).consume()
+        try:
+            result, = client.get(endpoint, query_string={"q": target.upper()}).json["results"]
+            assert result["id"] == target
+            short_uuid = result["label"].split(" · ")[-1]
+            assert short_uuid == "…" + target[-8:]
+            for term in ("FEF-5A08-8E", target[-8:].upper(), short_uuid.upper()):
+                assert client.get(endpoint, query_string={"q": term}).json == {
+                    "results": [result], "next_page": None,
+                }
+            for term in (IDS["start"].upper(), "…", "…9fef"):
+                assert client.get(endpoint, query_string={"q": term}).json["results"] == []
+        finally:
+            session.run("MATCH (c:Course {id: $id}) DELETE c", id=target).consume()
 
 
 def test_picker_preserves_selection_on_relationship_error(client):
