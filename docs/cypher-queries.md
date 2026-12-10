@@ -72,6 +72,16 @@ MATCH (c:Course {id: $id}) DETACH DELETE c
 
 ## Графовые запросы
 
+`repository.find_source_courses` подбирает карточки для кодов из исходных требований. Параметры `$institution`, `$dataset` и `$edition` задают область исходного курса. Несколько совпадений дают строку с пустой карточкой, отсутствие совпадений не даёт строки. Запрос используется только для отображения.
+
+```cypher
+MATCH (c:Course {source_institution: $institution, source_dataset: $dataset,
+                 source_edition: $edition})
+WHERE c.source_code IN $codes
+WITH c.source_code AS code, collect(c {.id, .title}) AS matches
+RETURN code, CASE WHEN size(matches) = 1 THEN head(matches) END AS course
+```
+
 [app/graph.py](../app/graph.py), `direct_requirements` и `direct_successors`. `$id` задаёт открытый курс. Прямые предварительные курсы находятся по исходящей связи, прямые последующие – по входящей.
 
 ```cypher

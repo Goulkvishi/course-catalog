@@ -5,12 +5,13 @@
     <div class="form-field{% if rows %} form-field-wide{% endif %}">
         <label class="form-label" for="{{ field }}">{{ label }}{% if field == 'title' %} (обязательное){% endif %}</label>
         {% set field_class = 'form-control is-invalid' if invalid else 'form-control' %}
+        {% set value = values.get(field, '') | readable_text(values.get('source_code')) %}
         {% if rows %}
         <textarea id="{{ field }}" name="{{ field }}" rows="{{ rows }}" class="{{ field_class }}"
-                  {% if invalid %}aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}>{{ values.get(field, '') }}</textarea>
+                  {% if invalid %}aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}>{{ value }}</textarea>
         {% else %}
         <input id="{{ field }}" name="{{ field }}"{% if field == 'title' %} required{% endif %} class="{{ field_class }}"
-               {% if numeric %}inputmode="numeric"{% endif %} value="{{ values.get(field, '') }}"
+               {% if numeric %}inputmode="numeric"{% endif %} value="{{ value }}"
                {% if invalid %}aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}>
         {% endif %}
         {% if invalid %}<p id="{{ field }}-error" class="field-error">{{ errors[field] }}</p>{% endif %}

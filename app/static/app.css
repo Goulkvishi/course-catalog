@@ -355,6 +355,14 @@ details[open] > summary::after { transform: rotate(225deg); margin-bottom: -.2re
     font-size: .8rem;
     overflow-wrap: anywhere;
 }
+.course-disclosure > summary { cursor: pointer; font-weight: 600; list-style: none; }
+.course-disclosure > summary::before { content: "▸ "; }
+.course-disclosure[open] > summary::before { content: "▾ "; }
+[data-internal-id] button[hidden] { display: none; }
+.source-course-details { color: var(--muted); font-size: .88rem; }
+.source-course-details > div { display: flex; flex-wrap: wrap; column-gap: .5rem; }
+.source-course-details dd { margin: 0; overflow-wrap: anywhere; }
+.source-requirements > li + li, .source-options > li + li { margin-top: .35rem; }
 .section-nav { margin-block: .8rem; }
 .section-nav a {
     border: 1px solid var(--line);

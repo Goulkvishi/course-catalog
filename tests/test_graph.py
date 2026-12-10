@@ -152,7 +152,11 @@ def graph_snapshot(driver):
 def test_direct_transitive_and_reverse_lists(client):
     start = client.get(detail("start"))
     assert start.status_code == 200
-    assert f'Идентификатор курса <code>{IDS["start"]}</code>' in html(start)
+    assert '<details class="course-disclosure course-id" data-internal-id>' in html(start)
+    assert "<summary>Внутренний идентификатор</summary>" in html(start)
+    assert f'<code>{IDS["start"]}</code>' in html(start)
+    assert "Скопировать UUID" in html(start)
+    assert "Требования к изучению курса" not in html(start)
     assert "Глубина – минимальное количество переходов по графу" not in html(start)
     assert links(section(start, "requirements")) == [detail("left"), detail("right")]
     assert links(section(start, "prerequisites")) == [

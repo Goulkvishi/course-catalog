@@ -1,6 +1,6 @@
 from contextlib import contextmanager
+from html import unescape
 from itertools import groupby
-import json
 from uuid import UUID
 
 from flask import (
@@ -20,6 +20,7 @@ from neo4j.exceptions import DriverError, Neo4jError
 
 from . import graph, repository
 from .database import DATABASE, count_courses
+from .source_requirements import TIMINGS, readable_requirements
 from .validation import (
     DEFAULT_SORT,
     MAX_INTEGER,
@@ -163,9 +164,16 @@ def course_label(course):
     details = [
         course.get("category") or "Категория не указана",
         course.get("source_code"), course.get("source_institution"),
-        course.get("source_edition"), course["id"],
+        course.get("source_edition"), f"…{course['id'][-8:]}",
     ]
-    return course["title"] + " · " + " · ".join(filter(None, details))
+    label = course["title"] + " · " + " · ".join(filter(None, details))
+    return readable_text(label, course.get("source_code"))
+
+
+@pages.app_template_filter()
+def readable_text(value, imported=True):
+    # Jinja по-прежнему экранирует результат как обычную строку.
+    return unescape(value) if imported and isinstance(value, str) else value
 
 
 @pages.get("/courses/<uuid:course_id>/suggestions")
@@ -207,20 +215,6 @@ def group_by_depth(courses):
     ]
 
 
-def describe_source_groups(course):
-    logic = json.loads(course.get("source_prerequisite_logic", "[]"))
-    timing_labels = {"before": "", "concurrent": "совместно",
-                     "before_or_concurrent": "до или совместно"}
-    return [
-        (group["index"], [
-            " ".join(filter(None, (item["code"], timing_labels.get(item["timing"]),
-                                   item.get("min_grade"))))
-            for item in group["options"]
-        ])
-        for group in logic
-    ]
-
-
 def render_course_detail(
     course_id,
     *,
@@ -240,6 +234,10 @@ def render_course_detail(
         if course is None:
             abort(404)
         direct = graph.direct_requirements(session, course_id)
+        source_groups, source_codes = readable_requirements(course)
+        source_courses = repository.find_source_courses(
+            session, course, source_codes
+        ) if source_codes else {}
         prerequisites = graph.all_requirements(session, course_id)
         direct_successors = graph.direct_successors(session, course_id)
         successors = graph.all_successors(session, course_id)
@@ -266,7 +264,10 @@ def render_course_detail(
         selected_relation=selected_relation,
         requirement_kind=requirement_kind,
         requirement_kinds=REQUIREMENT_KINDS,
-        source_groups=describe_source_groups(course),
+        source_groups=source_groups,
+        source_courses=source_courses,
+        direct_ids={item["id"] for item in direct},
+        timing_labels=TIMINGS,
         selected_target=selected_target,
         requirement_error=requirement_error,
         path_error=path_error,

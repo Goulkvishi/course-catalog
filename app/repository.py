@@ -52,6 +52,21 @@ def get_course(session, course_id):
     return dict(record["c"]) if record is not None else None
 
 
+def find_source_courses(session, course, codes):
+    records = session.run(
+        """
+        MATCH (c:Course {source_institution: $institution, source_dataset: $dataset,
+                         source_edition: $edition})
+        WHERE c.source_code IN $codes
+        WITH c.source_code AS code, collect(c {.id, .title}) AS matches
+        RETURN code, CASE WHEN size(matches) = 1 THEN head(matches) END AS course
+        """,
+        institution=course.get("source_institution"), dataset=course.get("source_dataset"),
+        edition=course.get("source_edition"), codes=list(codes),
+    )
+    return {record["code"]: record["course"] for record in records}
+
+
 def suggest_courses(session, course_id, term, page):
     rows = session.run(
         """

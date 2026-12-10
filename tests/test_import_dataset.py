@@ -1,5 +1,6 @@
 import csv
 import json
+import re
 
 import pytest
 
@@ -18,12 +19,16 @@ def corpus(tmp_path):
          "prereq_operator_stated": "True"}
         for code in "ABCDEFHQR"
     ]
-    courses[3].update(description="English description", prerequisites_raw="A and (B or C) and (E or F)")
-    courses[-1].update(prerequisites_raw="Course A is recommended.")
+    courses[3].update(
+        description="Euclid&#x27;s &amp; &lt;script&gt;danger()&lt;/script&gt;",
+        prerequisites_raw="A and (B or C) and (E or F)",
+    )
+    courses[-1].update(prerequisites_raw="Course A is recommended. &lt;img src=x&gt;")
     courses += [dict(courses[4]), {"code": "H", "title": "Another course"},
                 {"code": "Z", "title_ar": "مقدمة"}, {"code": "BAD", "title": ""}]
     another_edition = {**scope, "dataset": "example@2024-25", "edition": "2024-25"}
-    courses += [{**another_edition, "code": "D", "title": "Previous D"}]
+    courses += [{**another_edition, "code": "D", "title": "Previous D"},
+                {**another_edition, "code": "MISSING", "title": "Unrelated edition"}]
     with (tmp_path / "courses.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=[*SCOPE_FIELDS, *sorted(COURSE_FIELDS), "credits"])
         writer.writeheader()
@@ -94,9 +99,9 @@ def test_scope_and_dry_run_never_connect_to_neo4j(corpus, monkeypatch):
 
 
 def test_imported_groups_and_source_survive_manual_change(corpus, isolated_driver):
-    courses, edges, _ = prepare_import(corpus, "example", "2025-26")
-    current = next(c for c in courses if c["source_code"] == "D")
-    predecessor = next(c for c in courses if c["source_code"] == "C")
+    courses, edges, _ = prepare_import(corpus)
+    by_code = {c["source_code"]: c for c in courses if c["source_edition"] == "2025-26"}
+    current, predecessor = by_code["D"], by_code["C"]
     with isolated_driver.session(database=DATABASE) as session:
         try:
             assert session.execute_write(populate, courses, edges) == (len(courses), len(edges))
@@ -113,13 +118,50 @@ def test_imported_groups_and_source_survive_manual_change(corpus, isolated_drive
             ]
             client = create_app(isolated_driver).test_client()
             url = f"/courses/{current['id']}"
-            response = client.get(url)
-            assert "A and (B or C) and (E or F)" in response.get_data(as_text=True)
-            assert "Группа 1 · B или C" in response.get_data(as_text=True)
+            page = client.get(url, query_string={"category": "CS"}).get_data(as_text=True)
+            card = requirements_panel(page)
+            assert "Требования к изучению курса" in card
+            assert "Необходимо выполнить каждое из следующих требований" in card
+            assert card.count("Необходимо пройти хотя бы один из следующих курсов") == 2
+            assert "<strong>Необходимо пройти</strong>" in card
+            assert "Минимальная оценка C" in card
+            assert f'/courses/{by_code["A"]["id"]}?category=CS">A · Course A</a>' in card
+            assert f'/courses/{by_code["B"]["id"]}?category=CS">B · Course B</a>' in card
+            assert card.count("Нет прямой связи в графе") == 1
+            assert 'class="course-disclosure">\n        <summary>Оригинальный текст требования</summary>' in card
+            assert "A and (B or C) and (E or F)" in card
+            assert "<dt>Код курса</dt><dd>D</dd>" in page
+            assert "<dt>Университет</dt><dd>Example University</dd>" in page
+            assert "<dt>Редакция каталога</dt><dd>2025-26</dd>" in page
+            assert "Euclid&#39;s &amp; &lt;script&gt;danger()&lt;/script&gt;" in page
+            assert "Euclid&amp;#x27;s" not in page and "<script>danger()" not in page
+
+            def panel(code):
+                return requirements_panel(client.get(f"/courses/{by_code[code]['id']}").get_data(as_text=True))
+
+            missing = panel("C")
+            assert "Курс отсутствует в графе" in missing and "MISSING" in missing
+            assert "<a " not in missing and "Unrelated edition" not in missing
+            assert "Несколько курсов с этим кодом" in panel("E") and "<a " not in panel("E")
+            assert "Совместное прохождение" in panel("Q")
+            fallback = panel("R")
+            assert '<details class="course-disclosure" open>' in fallback
+            assert "Course A is recommended. &lt;img src=x&gt;" in fallback
+            assert "<img" not in fallback and "Необходимо" not in fallback
+
             assert client.post(f"{url}/requirements/{predecessor['id']}/delete").status_code == 303
             saved = session.run("MATCH (c:Course {id: $id}) RETURN c", id=current["id"]).single()["c"]
             assert saved["source_prerequisite_logic"] == current["source_prerequisite_logic"]
-            assert "Изменения связей в приложении здесь не отражаются" in client.get(url).get_data(as_text=True)
+            assert saved["description"] == current["description"]
+            updated = panel("D")
+            assert "Оригинальные требования университета. Изменения связей в приложении не изменяют эти сведения" in updated
+            assert f'/courses/{predecessor["id"]}">C · Course C</a>' in updated
+            assert updated.count("Нет прямой связи в графе") == 2
         finally:
             session.run("MATCH (c:Course) WHERE c.id IN $ids DETACH DELETE c",
                         ids=[course["id"] for course in courses]).consume()
+
+
+def requirements_panel(page):
+    return re.search(r'<section [^>]+aria-labelledby="source-requirements-title">(.*?)</section>',
+                     page, re.DOTALL)[1]

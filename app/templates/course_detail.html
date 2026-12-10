@@ -1,10 +1,44 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Удаление курса' if confirm_delete else course.title }} · Учебные курсы{% endblock %}
-{% block scripts %}{% if not confirm_delete %}<script src="{{ url_for('static', filename='course-picker.js') }}" defer></script>{% endif %}{% endblock %}
+{% block title %}{{ 'Удаление курса' if confirm_delete else course.title | readable_text(course.source_code) }} · Учебные курсы{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='course-id.js') }}" defer></script>
+{% if not confirm_delete %}<script src="{{ url_for('static', filename='course-picker.js') }}" defer></script>{% endif %}
+{% endblock %}
 {% macro course_link(item) -%}
 <a href="{{ catalog_url('pages.course_detail', course_id=item.id) }}"
-   title="{{ item.get('category') or 'Категория не указана' }} · {{ item.id }}">{{ item.title }}{% if item.source_code %} <span class="course-id">({{ item.source_code }})</span>{% endif %}</a>
+   title="{{ item.get('category') | readable_text(item.source_code) or 'Категория не указана' }}">{{ item.title | readable_text(item.source_code) }}{% if item.source_code %} <span class="course-id">({{ item.source_code | readable_text }})</span>{% endif %}</a>
 {%- endmacro %}
+{% macro internal_id() %}
+<details class="course-disclosure course-id" data-internal-id>
+    <summary>Внутренний идентификатор</summary>
+    <div class="button-row mt-2">
+        <code>{{ course.id }}</code>
+        <button type="button" class="btn btn-outline-secondary btn-sm" hidden>Скопировать UUID</button>
+    </div>
+    <p class="mb-0" role="status"></p>
+</details>
+{% endmacro %}
+{% macro requirement_group(group) %}
+<p class="mb-1">
+    <strong>{{ 'Необходимо пройти хотя бы один из следующих курсов' if group.alternative else 'Необходимо пройти' }}</strong>
+</p>
+<ul class="source-options">
+    {% for option in group.options %}
+    {% set match = source_courses.get(option.code) %}
+    <li>
+        {% if match %}
+        <a href="{{ catalog_url('pages.course_detail', course_id=match.id) }}">{{ option.code | readable_text }} · {{ match.title | readable_text }}</a>
+        {% if match.id not in direct_ids %}<span class="related-category">Нет прямой связи в графе</span>{% endif %}
+        {% else %}
+        <span>{{ option.code | readable_text }}</span>
+        <span class="related-category">{{ 'Несколько курсов с этим кодом' if option.code in source_courses else 'Курс отсутствует в графе' }}</span>
+        {% endif %}
+        {% if timing_labels[option.timing] %}<span class="related-category">{{ timing_labels[option.timing] }}</span>{% endif %}
+        {% if option.min_grade %}<span class="related-category">Минимальная оценка {{ option.min_grade | readable_text }}</span>{% endif %}
+    </li>
+    {% endfor %}
+</ul>
+{% endmacro %}
 {% macro course_picker(field, label, selected=none) %}
 <div class="course-picker" data-course-picker="{{ url_for('pages.course_suggestions', course_id=course.id) }}">
     <label class="form-label" for="{{ field }}-search">{{ label }}</label>
@@ -47,7 +81,7 @@
             <h3 class="depth-heading panel-count">{{ depth_label(depth) }} <span aria-label="Количество курсов: {{ items | length }}">{{ items | length }}</span></h3>
             <ul class="related-list">
                 {% for item in items %}
-                <li>{{ course_link(item) }}<span class="related-category">{{ item.get('category') or 'Категория не указана' }}</span></li>
+                <li>{{ course_link(item) }}<span class="related-category">{{ item.get('category') | readable_text(item.source_code) or 'Категория не указана' }}</span></li>
                 {% endfor %}
             </ul>
         </div>
@@ -86,15 +120,15 @@
         {% for item in items %}
         <li>
             <div>
-                {{ course_link(item) }}<span class="related-category">{{ item.get('category') or 'Категория не указана' }}</span>
+                {{ course_link(item) }}<span class="related-category">{{ item.get('category') | readable_text(item.source_code) or 'Категория не указана' }}</span>
                 <span class="relation-kind{% if item.kind == 'alternative' %} relation-alternative{% endif %}">
-                    {{ requirement_kinds[item.kind] }}{% if item.groups %} · группы {{ item.groups | join(', ') }}{% endif %}
+                    {{ requirement_kinds[item.kind] }}
                 </span>
             </div>
             <form method="post"
                   action="{{ catalog_url('pages.requirement_delete', course_id=course.id, section=section, related_id=item.id) }}">
                 <button class="btn btn-sm btn-outline-danger" type="submit"
-                        aria-label="Удалить связь с курсом {{ item.title }}, {{ item.get('category') or 'Категория не указана' }}">Удалить связь</button>
+                        aria-label="Удалить связь с курсом {{ item.title | readable_text(item.source_code) }}, {{ item.get('category') | readable_text(item.source_code) or 'Категория не указана' }}">Удалить связь</button>
             </form>
         </li>
         {% endfor %}
@@ -109,9 +143,9 @@
 {% if confirm_delete %}
 <div class="page-heading"><h1>Удаление курса</h1></div>
 <div class="panel panel-pad narrow-panel">
-    <h2 class="panel-title">{{ course.title }}</h2>
-    <p class="mb-2"><span class="category-pill">{{ course.get('category') or 'Категория не указана' }}</span></p>
-    <p class="course-id">{{ course.id }}</p>
+    <h2 class="panel-title">{{ course.title | readable_text(course.source_code) }}</h2>
+    <p class="mb-2"><span class="category-pill">{{ course.get('category') | readable_text(course.source_code) or 'Категория не указана' }}</span></p>
+    {{ internal_id() }}
     <p class="feedback feedback-error">Курс будет удалён из каталога вместе со всеми его связями.</p>
     <form class="button-row" method="post" action="{{ catalog_url('pages.course_delete', course_id=course.id) }}">
         <button class="btn btn-danger" type="submit">Подтвердить удаление</button>
@@ -121,8 +155,8 @@
 {% else %}
 <div class="page-heading">
     <div>
-        <span class="category-pill mb-2">{{ course.get('category') or 'Категория не указана' }}</span>
-        <h1>{{ course.title }}</h1>
+        <span class="category-pill mb-2">{{ course.get('category') | readable_text(course.source_code) or 'Категория не указана' }}</span>
+        <h1>{{ course.title | readable_text(course.source_code) }}</h1>
     </div>
     <div class="button-row">
         <a class="btn btn-outline-secondary" href="{{ catalog_url('pages.course_form', course_id=course.id) }}">Редактировать</a>
@@ -132,11 +166,15 @@
 <section class="panel panel-pad course-overview" aria-labelledby="course-overview-title">
     <div>
         <h2 class="panel-title" id="course-overview-title">Описание</h2>
-        <p class="course-description">{{ course.get('description') or 'Не указано' }}</p>
-        <p class="course-id mb-0">Идентификатор курса <code>{{ course.id }}</code></p>
+        <p class="course-description">{{ course.get('description') | readable_text(course.source_code) or 'Не указано' }}</p>
         {% if course.source_code %}
-        <p class="course-id mb-0">{{ course.source_code }} · {{ course.source_institution }} · {{ course.source_edition }}</p>
+        <dl class="source-course-details">
+            <div><dt>Код курса</dt><dd>{{ course.source_code | readable_text }}</dd></div>
+            <div><dt>Университет</dt><dd>{{ course.source_institution | readable_text }}</dd></div>
+            <div><dt>Редакция каталога</dt><dd>{{ course.source_edition | readable_text }}</dd></div>
+        </dl>
         {% endif %}
+        {{ internal_id() }}
     </div>
     <dl class="course-metrics">
         <div><dt>Длительность</dt><dd>{% if course.get('duration') is not none %}{{ '{:,}'.format(course.duration) | replace(',', ' ') }} ч{% else %}Не указана{% endif %}</dd></div>
@@ -146,21 +184,27 @@
 </section>
 {% if course.source_prerequisites or course.source_corequisites or course.source_conditions or course.source_prerequisite_logic %}
 <section class="panel panel-pad mt-3" aria-labelledby="source-requirements-title">
-    <h2 class="panel-title" id="source-requirements-title">Условия из каталога университета</h2>
-    <p class="graph-hint">Сведения из источника. Изменения связей в приложении здесь не отражаются.</p>
-    {% if course.source_prerequisites %}<p class="course-description">{{ course.source_prerequisites }}</p>{% endif %}
-    {% if course.source_corequisites %}<p class="course-description"><strong>Совместное прохождение</strong> {{ course.source_corequisites }}</p>{% endif %}
-    {% if course.source_conditions %}<p class="course-description"><strong>Другие условия</strong> {{ course.source_conditions }}</p>{% endif %}
-    {% if source_groups %}
-    <details>
-        <summary>Группы требований из датасета</summary>
-        <p class="graph-hint">Группы объединяются через «И», варианты внутри группы – через «ИЛИ».</p>
-        <ul class="mb-0">
-            {% for group, items in source_groups %}
-            <li>Группа {{ group }} · {{ items | join(' или ') }}</li>
-            {% endfor %}
-        </ul>
+    <h2 class="panel-title" id="source-requirements-title">Требования к изучению курса</h2>
+    <p class="graph-hint">Оригинальные требования университета. Изменения связей в приложении не изменяют эти сведения</p>
+    {% if source_groups | length > 1 %}
+    <p><strong>Необходимо выполнить каждое из следующих требований</strong></p>
+    <ol class="source-requirements">
+        {% for group in source_groups %}
+        <li>{{ requirement_group(group) }}</li>
+        {% endfor %}
+    </ol>
+    {% elif source_groups %}
+    {{ requirement_group(source_groups[0]) }}
+    {% endif %}
+    {% if course.source_corequisites %}<p class="course-description"><strong>Совместное прохождение</strong> {{ course.source_corequisites | readable_text }}</p>{% endif %}
+    {% if course.source_conditions %}<p class="course-description"><strong>Другие условия</strong> {{ course.source_conditions | readable_text }}</p>{% endif %}
+    {% if course.source_prerequisites %}
+    <details class="course-disclosure"{% if not source_groups %} open{% endif %}>
+        <summary>Оригинальный текст требования</summary>
+        <p class="course-description mb-0 mt-2">{{ course.source_prerequisites | readable_text }}</p>
     </details>
+    {% elif course.source_prerequisite_logic and not source_groups %}
+    <p class="graph-hint mb-0">Оригинальный текст требования отсутствует.</p>
     {% endif %}
 </section>
 {% endif %}

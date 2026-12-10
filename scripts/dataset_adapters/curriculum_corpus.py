@@ -7,6 +7,8 @@ import re
 from collections import defaultdict
 from uuid import NAMESPACE_URL, uuid5
 
+from app.source_requirements import source_confidence
+
 DOI = "10.17632/fs2hvkps7z.2"
 SCOPE_FIELDS = ("institution", "dataset", "edition")
 COURSE_FIELDS = {
@@ -15,10 +17,6 @@ COURSE_FIELDS = {
     "notation_quality", "prereq_operator_stated",
 }
 EDGE_FIELDS = {"source_prereq", "target_course", "group_index", "is_alternative", "timing", "min_grade"}
-RECOMMENDATION = re.compile(r"\brecommend\w*\b", re.IGNORECASE)
-NON_COURSE_OPTION = re.compile(
-    r"\bor\s+(?:an?\s+)?(?:equivalen\w*|consent|permission|approval|placement)", re.IGNORECASE
-)
 SOURCE_FIELDS = {
     "canonical_code": "source_canonical_code", "title_ar": "source_title_ar",
     "description_ar": "source_description_ar", "credits": "source_credits",
@@ -165,17 +163,3 @@ def transform(directory, report):
                 edge["groups"].add(group)
                 edge["origins"].append(issue)
     return courses, list(edges.values())
-
-
-def source_confidence(course, count):
-    if course is None:
-        return "ambiguous_reference"
-    text = course.get("source_prerequisites", "")
-    if RECOMMENDATION.search(text):
-        return "recommendation"
-    if (course.get("source_parser") == "unresolved" or NON_COURSE_OPTION.search(text)
-            or course.get("source_conditions")
-            or count > 1 and (course.get("source_operator_stated") != "True"
-                              or course.get("source_notation") == "degraded-flat-list")):
-        return "ambiguous_requirement"
-    return None
